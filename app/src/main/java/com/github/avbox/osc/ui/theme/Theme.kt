@@ -39,6 +39,7 @@ internal fun ComponentActivity.enableTransparentEdgeToEdge() {
     window.setBackgroundDrawable(ColorDrawable(AppThemeState.windowSurfaceArgb(this)))
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AVBoxTheme(
     config: ThemeConfig = AppThemeState.config,
@@ -69,6 +70,7 @@ fun AVBoxTheme(
         MaterialTheme(
             colorScheme = colorScheme,
             typography = AVBoxTypography,
+            motionScheme = androidx.compose.material3.MotionScheme.expressive(),
             content = content,
         )
     }

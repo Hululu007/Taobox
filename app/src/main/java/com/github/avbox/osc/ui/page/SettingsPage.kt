@@ -325,7 +325,7 @@ fun SettingsPage(
                     SettingsOptionMenuRow(
                         title = "办流量卡",
                         subtitle = "查看可用渠道",
-                        leadingIconRes = R.drawable.ic_sim_card,
+                        iconRes = R.drawable.ic_sim_card,
                         valueText = "",
                         options = listOf("渠道 1", "渠道 2"),
                         selectedIndex = -1,
