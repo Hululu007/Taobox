@@ -95,6 +95,11 @@ class DetailViewModel : ViewModel(), TmdbPosterCache {
     val vodUi: StateFlow<VodUiSnapshot?> = _vodUi.asStateFlow()
     private val _fullScreen = MutableStateFlow(false)
     val fullScreen = _fullScreen.asStateFlow()
+    // A2 播放模式：Detail=未播/海报态，Inline=内嵌小窗起播，Fullscreen=全屏。
+    // 点播放进 Inline（内嵌承载），手机横屏自动升 Fullscreen；退出全屏回 Inline。
+    private val _playMode = MutableStateFlow(DetailPlayMode.Detail)
+    val playMode = _playMode.asStateFlow()
+    private var fullscreenOrigin = DetailPlayMode.Detail
     private val _rotating = MutableStateFlow(false)
     val rotating: StateFlow<Boolean> = _rotating.asStateFlow()
     private val _enteringFullscreen = MutableStateFlow(false)
@@ -490,6 +495,7 @@ class DetailViewModel : ViewModel(), TmdbPosterCache {
     private fun applyTarget(target: DetailNavStack.Target) {
         cancelInFlightContent()
         resetContentState()
+        resetPlayMode()
         sendCommand(PlaybackCommand.StopForContentSwitch)
         sendCommand(PlaybackCommand.SetEpisodeSheetOpen(false))
         fromCollect = target.fromCollect
@@ -540,13 +546,12 @@ class DetailViewModel : ViewModel(), TmdbPosterCache {
                 _toastEvent.tryEmit(reason)
                 return
             }
+            fullscreenOrigin = _playMode.value
             enterFullscreen()
             return
         }
-        val next = DetailFullScreenSlide.exit(slideState()) ?: return
-        applySlideState(next)
-        Thunder.cancelPendingParse()
-        _rotating.value = DetailPlaybackCommands.exitFullScreenState(facts).second
+        // A2：退出全屏按来源回内嵌或海报态
+        exitFullscreenToOrigin(facts)
     }
 
     fun settleRotation() {
@@ -579,14 +584,66 @@ class DetailViewModel : ViewModel(), TmdbPosterCache {
 
     internal fun applyPlaybackEntry(entry: DetailPlaybackEntry, resumable: Boolean = false) {
         val plan = DetailPlaybackPolicy.plan(entry, resumable)
+        // A2：PlayCapsule/Episode 起播时，若用户选"内嵌小窗"则进 Inline 不直接全屏；
+        // 横屏由 DetailActivity 监听 orientation 自动升 Fullscreen。其余入口按原策略。
+        val preferInline = (entry == DetailPlaybackEntry.PlayCapsule || entry == DetailPlaybackEntry.Episode) &&
+            !KV.get(KVKeys.DETAIL_PLAY_FULLSCREEN, true)
+        if (preferInline && plan.startPlayback) {
+            _playMode.value = DetailPlayMode.Inline
+            com.github.avbox.osc.util.DiagLog.i("PLAY", "applyEntry=$entry -> Inline start=${plan.startPlayback}")
+            _playSignal.value += 1
+            return
+        }
         com.github.avbox.osc.util.DiagLog.i("PLAY", "applyEntry=$entry enterFull=${plan.enterFullScreen} start=${plan.startPlayback}")
         if (plan.enterFullScreen) enterFullscreen()
         if (plan.startPlayback) _playSignal.value += 1
     }
 
+    /** A2：内嵌态下手机横屏 → 自动升全屏（记录来源为 Inline，退出时回内嵌） */
+    fun promoteInlineToFullscreen() {
+        if (_playMode.value != DetailPlayMode.Inline) return
+        fullscreenOrigin = DetailPlayMode.Inline
+        _playMode.value = DetailPlayMode.Fullscreen
+        enterFullscreen()
+        com.github.avbox.osc.util.DiagLog.i("PLAY", "inline -> fullscreen (landscape)")
+    }
+
+    /** A2：退出全屏。若来源是 Inline 则回内嵌态，否则回 Detail 海报态。 */
+    fun exitFullscreenToOrigin(facts: DetailPlaybackFacts) {
+        if (fullscreenOrigin == DetailPlayMode.Inline) {
+            _fullScreen.value = false
+            _enteringFullscreen.value = false
+            _exitingFullscreen.value = false
+            _rotating.value = DetailPlaybackCommands.exitFullScreenState(facts).second
+            _playMode.value = DetailPlayMode.Inline
+            Thunder.cancelPendingParse()
+            com.github.avbox.osc.util.DiagLog.i("PLAY", "fullscreen -> inline (exit)")
+            return
+        }
+        val next = DetailFullScreenSlide.exit(slideState()) ?: return
+        applySlideState(next)
+        Thunder.cancelPendingParse()
+        _rotating.value = DetailPlaybackCommands.exitFullScreenState(facts).second
+        _playMode.value = DetailPlayMode.Detail
+    }
+
+    /** A2：收起内嵌播放回海报态（停止内嵌承载，不停引擎——由调用方决定） */
+    fun collapseInline() {
+        if (_playMode.value != DetailPlayMode.Inline) return
+        _playMode.value = DetailPlayMode.Detail
+        fullscreenOrigin = DetailPlayMode.Detail
+        com.github.avbox.osc.util.DiagLog.i("PLAY", "inline -> detail (collapse)")
+    }
+
+    fun resetPlayMode() {
+        _playMode.value = DetailPlayMode.Detail
+        fullscreenOrigin = DetailPlayMode.Detail
+    }
+
     private fun enterFullscreen() {
         val next = DetailFullScreenSlide.enter(slideState()) ?: return
         applySlideState(next)
+        _playMode.value = DetailPlayMode.Fullscreen
     }
 
     fun onEntrySlideFinished() {

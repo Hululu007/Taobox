@@ -502,6 +502,9 @@
     <string name="settings_auto_switch_line">Auto Switch Line</string>
     <string name="settings_m3u8_purify">M3U8 Purify</string>
     <string name="settings_danmu_switch">Danmaku Switch</string>
+    <string name="settings_detail_play">Detail playback</string>
+    <string name="settings_detail_play_fullscreen">Play goes fullscreen</string>
+    <string name="settings_detail_play_inline">Play inline; landscape auto-fullscreen</string>
     <string name="settings_danmu_api">Danmaku API</string>
     <string name="settings_long_press_speed">Long-press Speed</string>
     <string name="settings_buffer_time">Buffer Time</string>

@@ -52,6 +52,7 @@ internal fun DetailContent(
     listState: LazyListState,
     onPosterPic: (String) -> Unit,
     onSeed: (Int?) -> Unit,
+    inlineTopInset: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
     val vodUi by vm.vodUi.collectAsState()
     val info = vodUi?.info ?: return
@@ -72,7 +73,7 @@ internal fun DetailContent(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 32.dp),
+        contentPadding = PaddingValues(top = inlineTopInset, bottom = 32.dp),
     ) {
         item(key = "hero") {
             DetailHero(

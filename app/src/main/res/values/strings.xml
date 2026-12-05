@@ -503,6 +503,9 @@
     <string name="settings_auto_switch_line">自动换线</string>
     <string name="settings_m3u8_purify">M3U8 净化</string>
     <string name="settings_danmu_switch">弹幕开关</string>
+    <string name="settings_detail_play">详情页播放</string>
+    <string name="settings_detail_play_fullscreen">点播放直接全屏</string>
+    <string name="settings_detail_play_inline">点播放内嵌小窗，横屏自动全屏</string>
     <string name="settings_danmu_api">弹幕 API</string>
     <string name="settings_long_press_speed">长按倍速</string>
     <string name="settings_buffer_time">缓冲时间</string>

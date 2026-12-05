@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -208,15 +209,28 @@ internal class SheetRequest(
 
 @Stable
 class SheetHostState {
+    private val panelCollapseState = androidx.compose.runtime.mutableFloatStateOf(1f)
+
     internal var request by mutableStateOf<SheetRequest?>(null)
         private set
 
+    /** 面板展开进度：1=完全收起（背景清晰），0=完全展开（背景最模糊）。供 OverlayBlurBox 联动。 */
+    val panelCollapse: androidx.compose.runtime.State<Float> get() = panelCollapseState
+
     internal fun submit(newRequest: SheetRequest) {
+        if (request?.id !== newRequest.id) panelCollapseState.floatValue = 1f
         request = newRequest
     }
 
     internal fun clear(id: Any) {
-        if (request?.id === id) request = null
+        if (request?.id === id) {
+            request = null
+            panelCollapseState.floatValue = 1f
+        }
+    }
+
+    internal fun updatePanelCollapse(value: Float) {
+        panelCollapseState.floatValue = value.coerceIn(0f, 1f)
     }
 }
 
@@ -248,9 +262,16 @@ fun SheetHost(state: SheetHostState) {
 @Composable
 fun SheetHostScaffold(content: @Composable () -> Unit) {
     val host = remember { SheetHostState() }
-    CompositionLocalProvider(LocalSheetHost provides host) {
+    val blurSuppression = remember { OverlayBlurSuppressionState() }
+    CompositionLocalProvider(
+        LocalSheetHost provides host,
+        LocalOverlayBlurSuppression provides blurSuppression,
+    ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            content()
+            // 弹层展开时背景渐模糊（上游 B15），视频在屏自动抑制
+            OverlayBlurBox(panelCollapse = host.panelCollapse) {
+                content()
+            }
             SheetHost(host)
         }
     }
@@ -271,6 +292,11 @@ private fun SheetOverlay(
 ) {
     val scope = rememberCoroutineScope()
     val collapse = remember { Animatable(1f) }
+    // 面板展开进度同步给宿主 → OverlayBlurBox 背景模糊联动（B15）
+    val sheetHost = LocalSheetHost.current
+    LaunchedEffect(collapse, sheetHost) {
+        snapshotFlow { collapse.value }.collect { v -> sheetHost?.updatePanelCollapse(v) }
+    }
     var entered by remember { mutableStateOf(false) }
     var dismissing by remember { mutableStateOf(false) }
     var plainDismissPending by remember { mutableStateOf(false) }

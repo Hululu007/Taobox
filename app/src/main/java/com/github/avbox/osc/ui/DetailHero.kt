@@ -31,8 +31,10 @@ import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.animation.AnimatedContent
@@ -264,9 +266,7 @@ internal fun DetailHero(
                 .clipToBounds(),
         ) {
             DetailHeroTopActions(
-                collected = collected,
                 onBack = onBack,
-                onCollect = onCollect,
                 fallbackColor = circleColor,
             )
             Column(
@@ -296,7 +296,9 @@ internal fun DetailHero(
                     descriptionExpanded = descriptionExpanded,
                     onToggleDescription = { descriptionExpanded = !descriptionExpanded },
                     onPlay = onPlay,
+                    collected = collected,
                     followed = followed,
+                    onCollect = onCollect,
                     onMusic = onMusic,
                     onCast = onCast,
                     onFollow = onFollow,
@@ -352,9 +354,7 @@ internal fun DetailHero(
             }
             CompositionLocalProvider(LocalTopBarGlassBackdrop provides glassBackdrop) {
                 DetailHeroTopActions(
-                    collected = collected,
                     onBack = onBack,
-                    onCollect = onCollect,
                     fallbackColor = circleColor,
                 )
             }
@@ -386,7 +386,9 @@ internal fun DetailHero(
             descriptionExpanded = descriptionExpanded,
             onToggleDescription = { descriptionExpanded = !descriptionExpanded },
             onPlay = onPlay,
+            collected = collected,
             followed = followed,
+            onCollect = onCollect,
             onMusic = onMusic,
             onCast = onCast,
             onFollow = onFollow,
@@ -403,9 +405,7 @@ internal fun DetailHero(
 
 @Composable
 private fun DetailHeroTopActions(
-    collected: Boolean,
     onBack: () -> Unit,
-    onCollect: () -> Unit,
     fallbackColor: Color,
 ) {
     Row(
@@ -421,20 +421,6 @@ private fun DetailHeroTopActions(
             onClick = onBack,
             fallbackColor = fallbackColor,
         )
-        Spacer(Modifier.weight(1f))
-        TopBarActionBox(
-            iconRes = if (collected) R.drawable.ic_tab_collect_filled else R.drawable.ic_tab_collect,
-            contentDescription = stringResource(
-                if (collected) R.string.detail_uncollect else R.string.detail_collect,
-            ),
-            onClick = onCollect,
-            fallbackColor = fallbackColor,
-            tint = if (collected) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurface
-            },
-        )
     }
 }
 
@@ -447,7 +433,9 @@ private fun DetailHeroInfoBlock(
     descriptionExpanded: Boolean,
     onToggleDescription: () -> Unit,
     onPlay: () -> Unit,
+    collected: Boolean,
     followed: Boolean,
+    onCollect: () -> Unit,
     onMusic: () -> Unit,
     onCast: () -> Unit,
     onFollow: () -> Unit,
@@ -501,7 +489,9 @@ private fun DetailHeroInfoBlock(
             )
         }
         DetailActionRow(
+            collected = collected,
             followed = followed,
+            onCollect = onCollect,
             onMusic = onMusic,
             onCast = onCast,
             onFollow = onFollow,
@@ -510,9 +500,12 @@ private fun DetailHeroInfoBlock(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun DetailActionRow(
+    collected: Boolean,
     followed: Boolean,
+    onCollect: () -> Unit,
     onMusic: () -> Unit,
     onCast: () -> Unit,
     onFollow: () -> Unit,
@@ -535,11 +528,22 @@ internal fun DetailActionRow(
             selected = false,
             onClick = onCast,
         )
+        // 收藏移到这一排（上游布局）：Sunny 异形，选中态高亮
+        HeroCircleButton(
+            iconRes = if (collected) R.drawable.ic_tab_collect_filled else R.drawable.ic_tab_collect,
+            contentDescription = stringResource(
+                if (collected) R.string.detail_uncollect else R.string.detail_collect,
+            ),
+            selected = collected,
+            onClick = onCollect,
+            shape = MaterialShapes.Sunny.toShape(),
+        )
         HeroCircleButton(
             iconRes = R.drawable.ic_tab_following,
             contentDescription = stringResource(R.string.tab_following),
             selected = followed,
             onClick = onFollow,
+            shape = MaterialShapes.Cookie4Sided.toShape(),
         )
     }
 }
@@ -550,12 +554,13 @@ private fun HeroCircleButton(
     contentDescription: String,
     selected: Boolean,
     onClick: () -> Unit,
+    shape: androidx.compose.ui.graphics.Shape = CircleShape,
 ) {
     Box(
         modifier = Modifier
             .size(HeroCircleButtonSize)
             .playerPressEffect(onTap = onClick)
-            .detailGlass(CircleShape),
+            .detailGlass(shape),
         contentAlignment = Alignment.Center,
     ) {
         Icon(

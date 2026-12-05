@@ -114,6 +114,8 @@ object KVKeys {
     const val OFFLINE_CONCURRENCY = "offline_concurrency"
     const val OFFLINE_CONCURRENCY_DEFAULT = 4
     const val PIP_ON_LEAVE = "pip_on_leave"
+    /** A2 详情页播放方式：true=点播放直接全屏（默认），false=内嵌小窗起播+横屏自动全屏 */
+    const val DETAIL_PLAY_FULLSCREEN = "detail_play_fullscreen"
     const val DANMU_OPEN = "danmu_open"
     const val DANMU_MAX_LINE = "danmu_max_line"
     const val DANMU_SPEED = "danmu_speed"

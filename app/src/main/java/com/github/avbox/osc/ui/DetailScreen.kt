@@ -11,9 +11,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -141,8 +146,10 @@ fun DetailScreen(activity: DetailActivity, vm: DetailViewModel) {
 
     LaunchedEffect(pageState) {
         if (pageState is DetailViewModel.PageState.Loading) {
+            // 秒进：Loading 时不清空背景，保留首页带来的封面（pendingPic）做底，
+            // 转圈叠在已有封面上而非白屏等。数据到了 Ready 再由 DetailContent 更新。
+            // backdropPic 仅清掉上一部剧的残留（pendingPic 始终是当前剧首页封面）。
             backdropPic = ""
-            backdropSeed = null
         }
     }
 
@@ -156,6 +163,13 @@ fun DetailScreen(activity: DetailActivity, vm: DetailViewModel) {
 
     LaunchedEffect(full, playSignal) {
         if (activity.playContainer == null && (full || playSignal > 0)) activity.ensurePlayContainer()
+    }
+
+    // A2：播放模式变化（Inline↔Fullscreen↔Detail）时刷新 previewMode 与方向策略
+    val playModeForEffect by vm.playMode.collectAsState()
+    LaunchedEffect(playModeForEffect) {
+        activity.applyPreviewModeForCurrentStatePublic()
+        com.github.avbox.osc.util.DiagLog.i("PLAY", "playMode=$playModeForEffect")
     }
 
     LaunchedEffect(vm) {
@@ -312,6 +326,12 @@ fun DetailScreen(activity: DetailActivity, vm: DetailViewModel) {
                 )
             }
 
+            // A2：Inline 内嵌模式——播放器固定顶部（状态栏下，屏宽 16:9 高），
+            // 内容区下移避开；全屏/Detail 态播放器仍走整屏偏移。
+            val inlineActive = playModeForEffect == com.github.avbox.osc.ui.DetailPlayMode.Inline && !fullBox
+            val statusTop = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding()
+            val inlinePlayerHeight = minOf(configuration.screenWidthDp, configuration.screenHeightDp).dp * 9f / 16f
+
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -322,8 +342,9 @@ fun DetailScreen(activity: DetailActivity, vm: DetailViewModel) {
                 if (!fullBox || exitingFullscreen) {
                     when (val state = pageState) {
                         is DetailViewModel.PageState.Loading -> {
+                            // 秒进：转圈半透明叠在封面背景上，不遮挡整页，感知"页面已出、数据在填"
                             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                ContainedLoadingIndicator(Modifier.size(64.dp))
+                                ContainedLoadingIndicator(Modifier.size(56.dp))
                             }
                         }
 
@@ -348,6 +369,7 @@ fun DetailScreen(activity: DetailActivity, vm: DetailViewModel) {
                                     listState = listState,
                                     onPosterPic = { backdropPic = it },
                                     onSeed = { argb -> if (argb != null) backdropSeed = argb },
+                                    inlineTopInset = if (inlineActive) statusTop + inlinePlayerHeight else 0.dp,
                                 )
                             }
                         }
@@ -363,17 +385,35 @@ fun DetailScreen(activity: DetailActivity, vm: DetailViewModel) {
 
             val playerContainer = container
             if (playerContainer != null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .offset {
-                            IntOffset(((1f - slideProgress()) * slideWidthPx).toInt(), 0)
-                        },
-                ) {
-                    AndroidView(
-                        factory = { playerContainer },
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                // 视频在屏抑制弹层背景模糊（防 SurfaceView Z-order 冲突，B15）
+                com.github.avbox.osc.ui.components.SuppressOverlayBlurWhileVisible(true)
+                if (inlineActive) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .padding(top = statusTop)
+                            .height(inlinePlayerHeight)
+                            .background(Color.Black),
+                    ) {
+                        AndroidView(
+                            factory = { playerContainer },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .offset {
+                                IntOffset(((1f - slideProgress()) * slideWidthPx).toInt(), 0)
+                            },
+                    ) {
+                        AndroidView(
+                            factory = { playerContainer },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
             }
 

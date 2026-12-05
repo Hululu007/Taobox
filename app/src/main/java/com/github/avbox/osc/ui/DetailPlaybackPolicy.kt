@@ -10,6 +10,13 @@ internal enum class DetailPlaybackEntry {
     MusicReturn,
 }
 
+/** A2 详情页播放模式（上游 DetailPlayMode 移植） */
+enum class DetailPlayMode {
+    Detail,
+    Inline,
+    Fullscreen,
+}
+
 internal data class DetailPlaybackPlan(
     val startPlayback: Boolean,
     val enterFullScreen: Boolean,

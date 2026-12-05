@@ -110,6 +110,9 @@ fun PreferenceSettingsScreen(onNavigateBack: () -> Unit) {
     var pipOnLeave by remember {
         mutableStateOf(com.github.avbox.osc.util.KV.get(com.github.avbox.osc.util.KVKeys.PIP_ON_LEAVE, false))
     }
+    var detailPlayFull by remember {
+        mutableStateOf(com.github.avbox.osc.util.KV.get(com.github.avbox.osc.util.KVKeys.DETAIL_PLAY_FULLSCREEN, true))
+    }
     // 悬浮窗权限实时状态（回到页面/授权返回后刷新）
     val pipContext = LocalContext.current
     var overlayGranted by remember {
@@ -299,6 +302,23 @@ fun PreferenceSettingsScreen(onNavigateBack: () -> Unit) {
                         leadingIconRes = R.drawable.ic_pref_danmu,
                         checked = danmuConfig.open,
                         onCheckedChange = { DanmuSettingsState.open = it },
+                    )
+                }
+                SettingsCard(SettingsCardPosition.MIDDLE) {
+                    SettingsSwitchRow(
+                        title = stringResource(R.string.settings_detail_play),
+                        leadingIconRes = R.drawable.ic_pref_pip,
+                        subtitle = if (detailPlayFull) {
+                            stringResource(R.string.settings_detail_play_fullscreen)
+                        } else {
+                            stringResource(R.string.settings_detail_play_inline)
+                        },
+                        checked = detailPlayFull,
+                        onCheckedChange = { v ->
+                            detailPlayFull = v
+                            com.github.avbox.osc.util.KV.put(com.github.avbox.osc.util.KVKeys.DETAIL_PLAY_FULLSCREEN, v)
+                            com.github.avbox.osc.util.DiagLog.i("SET", "detailPlayFull=$v")
+                        },
                     )
                 }
                 SettingsCard(SettingsCardPosition.MIDDLE) {
