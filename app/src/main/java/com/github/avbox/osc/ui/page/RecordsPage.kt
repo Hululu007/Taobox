@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -91,6 +92,9 @@ fun RecordsPage(
     val followingEdit by followingVm.editMode.collectAsStateWithLifecycle()
     val followingSelected by followingVm.selected.collectAsStateWithLifecycle()
     var dialog by remember { mutableStateOf<RecordsDialog?>(null) }
+
+    val recordsSpatialSpec = com.github.avbox.osc.ui.components.motionSpatialSpec<IntOffset>()
+    val recordsEffectsSpec = com.github.avbox.osc.ui.components.motionEffectsSpec<Float>()
 
     val historyListState = rememberLazyGridState()
     val collectListState = rememberLazyGridState()
@@ -169,9 +173,9 @@ fun RecordsPage(
             AnimatedContent(
                 targetState = editing && canEdit,
                 transitionSpec = {
-                    (fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMedium)) +
-                        scaleIn(initialScale = 0.8f, animationSpec = spring(stiffness = Spring.StiffnessMedium)))
-                        .togetherWith(fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMedium)))
+                    (fadeIn(animationSpec = recordsEffectsSpec) +
+                        scaleIn(initialScale = 0.8f, animationSpec = recordsEffectsSpec))
+                        .togetherWith(fadeOut(animationSpec = recordsEffectsSpec))
                 },
                 label = "recordsTopAction",
             ) { managing ->
@@ -267,13 +271,13 @@ fun RecordsPage(
                 transitionSpec = {
                     val toRight = targetState.ordinal > initialState.ordinal
                     (
-                        slideInHorizontally(spring(stiffness = Spring.StiffnessMedium)) { full ->
+                        slideInHorizontally(recordsSpatialSpec) { full ->
                             if (toRight) full / 4 else -full / 4
-                        } + fadeIn(spring(stiffness = Spring.StiffnessMedium))
+                        } + fadeIn(recordsEffectsSpec)
                         ).togetherWith(
-                        slideOutHorizontally(spring(stiffness = Spring.StiffnessMedium)) { full ->
+                        slideOutHorizontally(recordsSpatialSpec) { full ->
                             if (toRight) -full / 4 else full / 4
-                        } + fadeOut(spring(stiffness = Spring.StiffnessMedium))
+                        } + fadeOut(recordsEffectsSpec)
                     )
                 },
                 label = "recordsSegment",

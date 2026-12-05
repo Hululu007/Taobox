@@ -110,6 +110,9 @@ class PlayerUiState {
         private set
     var previewMode: Boolean by mutableStateOf(false)
         private set
+    /** A2 内嵌播放模式：底栏隐藏网速/竖屏按钮排/解析行，显示紧凑进度+时间 */
+    var inlineMode: Boolean by mutableStateOf(false)
+        private set
     var timeStartText: String by mutableStateOf("")
         private set
     var timeEndText: String by mutableStateOf("")
@@ -476,6 +479,10 @@ class PlayerUiState {
 
     fun updatePreviewMode(value: Boolean) {
         previewMode = value
+    }
+
+    fun updateInlineMode(value: Boolean) {
+        inlineMode = value
     }
 
     fun updateDanmuSearchAvailable(value: Boolean) {

@@ -100,6 +100,8 @@ class DetailViewModel : ViewModel(), TmdbPosterCache {
     private val _playMode = MutableStateFlow(DetailPlayMode.Detail)
     val playMode = _playMode.asStateFlow()
     private var fullscreenOrigin = DetailPlayMode.Detail
+    // A2：内嵌态只在第一次横屏时自动升全屏，之后手机横放不再自动切（防操作乱跳）
+    private var hasAutoPromoted = false
     private val _rotating = MutableStateFlow(false)
     val rotating: StateFlow<Boolean> = _rotating.asStateFlow()
     private val _enteringFullscreen = MutableStateFlow(false)
@@ -599,13 +601,15 @@ class DetailViewModel : ViewModel(), TmdbPosterCache {
         if (plan.startPlayback) _playSignal.value += 1
     }
 
-    /** A2：内嵌态下手机横屏 → 自动升全屏（记录来源为 Inline，退出时回内嵌） */
+    /** A2：内嵌态下手机横屏 → 仅第一次自动升全屏（之后横放不再自动切，防操作乱跳） */
     fun promoteInlineToFullscreen() {
         if (_playMode.value != DetailPlayMode.Inline) return
+        if (hasAutoPromoted) return
+        hasAutoPromoted = true
         fullscreenOrigin = DetailPlayMode.Inline
         _playMode.value = DetailPlayMode.Fullscreen
         enterFullscreen()
-        com.github.avbox.osc.util.DiagLog.i("PLAY", "inline -> fullscreen (landscape)")
+        com.github.avbox.osc.util.DiagLog.i("PLAY", "inline -> fullscreen (first landscape)")
     }
 
     /** A2：退出全屏。若来源是 Inline 则回内嵌态，否则回 Detail 海报态。 */
@@ -638,6 +642,7 @@ class DetailViewModel : ViewModel(), TmdbPosterCache {
     fun resetPlayMode() {
         _playMode.value = DetailPlayMode.Detail
         fullscreenOrigin = DetailPlayMode.Detail
+        hasAutoPromoted = false
     }
 
     private fun enterFullscreen() {

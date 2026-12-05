@@ -435,6 +435,7 @@ class DetailActivity : BaseActivity(), PageHost {
         // 仅 Detail 海报态（未播）才 previewMode=true。
         val inline = vm.playMode.value == com.github.avbox.osc.ui.DetailPlayMode.Inline
         playContainer?.setPreviewMode(!isFullBox() && !inline)
+        playContainer?.setInlineMode(inline && !isFullBox())
     }
 
     /** A2：供 DetailScreen 在 playMode 变化时调用（刷 previewMode + 方向策略） */

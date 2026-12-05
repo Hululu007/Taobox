@@ -62,11 +62,8 @@ private const val SEEK_STEP_MS = 10_000L
 
 private val PreviewPlayPauseBox = 40.dp
 
-private val SeekTrackHeight = 4.dp
 
-private val SeekThumbRadius = 6.dp
 
-private val SeekThumbRadiusActive = 9.dp
 
 // 诊断用：上一次实际绘制的进度比例，仅用于避免重复打印
 private var lastDrawnProgress = Float.NaN
@@ -91,14 +88,13 @@ fun PlayerBottomBar(
             .background(
                 Brush.verticalGradient(
                     0f to Color.Transparent,
-                    0.35f to Color.Black.copy(alpha = 0.22f),
-                    0.75f to Color.Black.copy(alpha = 0.55f),
-                    1f to Color.Black.copy(alpha = 0.82f),
+                    0.5f to Color.Black.copy(alpha = 0.35f),
+                    1f to Color.Black.copy(alpha = 0.7f),
                 )
             )
             .padding(start = edge, end = edge, top = 10.dp, bottom = bottomPad)
     ) {
-        if (!state.previewMode) {
+        if (!state.previewMode && !state.inlineMode) {
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -119,23 +115,29 @@ fun PlayerBottomBar(
             }
         }
 
-        if (portraitActions) {
+        if (portraitActions && !state.inlineMode) {
             PlayerActionIcons(
                 actions = actions,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 8.dp),
                 size = if (state.previewMode) TopBarActionSize else playerDim(R.dimen.vs_70),
-                iconSize = if (state.previewMode) TopBarActionIconSize else playerDim(R.dimen.vs_50),
+                iconSize = if (state.previewMode) TopBarActionIconSize else playerDim(R.dimen.vs_40),
                 spread = true,
             )
         }
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(end = if (state.previewMode) 44.dp else 0.dp),
+            modifier = Modifier.padding(
+                end = when {
+                    state.previewMode -> 44.dp
+                    state.inlineMode -> TopBarActionSize + playerDim(R.dimen.vs_10)
+                    else -> 0.dp
+                },
+            ),
         ) {
-            if (state.previewMode) {
+            if (state.previewMode || state.inlineMode) {
                 PreviewPlayPauseButton(state, actions)
             }
 
@@ -159,9 +161,19 @@ fun PlayerBottomBar(
                     modifier = Modifier.widthIn(min = 48.dp),
                 )
             }
+            if (state.inlineMode) {
+                Text(
+                    text = stringForTime(state.seekPreviewOrPosition) + " / " + stringForTime(state.duration),
+                    color = Color.White,
+                    fontSize = playerTextSize(R.dimen.ts_20),
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    modifier = Modifier.padding(start = playerDim(R.dimen.vs_10)),
+                )
+            }
         }
 
-        if (!state.previewMode) {
+        if (!state.previewMode && !state.inlineMode) {
             PlayerActionRow(
                 state = state,
                 actions = actions,
@@ -169,7 +181,7 @@ fun PlayerBottomBar(
             )
         }
 
-        if (state.showParseRow && !state.previewMode) {
+        if (state.showParseRow && !state.previewMode && !state.inlineMode) {
             val parseList = remember(state.parseListVersion) { ApiConfig.get().parseBeanList.toList() }
             Row(
                 Modifier.padding(top = 6.dp),
@@ -198,7 +210,7 @@ fun PlayerBottomBar(
     }
 }
 
-internal const val OVERLAY_PILL_ALPHA = 0.16f
+internal const val OVERLAY_PILL_ALPHA = 0.2f
 
 @Composable
 private fun PlayerActionRow(
@@ -416,12 +428,12 @@ private fun PlayerSeekRow(
     val accent = MaterialTheme.colorScheme.primary
     val thumbActive = draggingLocal || state.dragging
     val density = LocalDensity.current
+    val trackHeightDp = playerDimMm(8f)
+    val thumbNormalDp = playerDimMm(10f)
+    val thumbActiveDp = playerDimMm(16f)
     val thumbRadiusDp = animateFloatAsState(
-        targetValue = if (thumbActive) SeekThumbRadiusActive.value else SeekThumbRadius.value,
-        animationSpec = tween(
-            durationMillis = if (thumbActive) PLAYER_IN_MS else PLAYER_OUT_MS,
-            easing = if (thumbActive) PLAYER_ENTER_EASING else PLAYER_EXIT_EASING,
-        ),
+        targetValue = if (thumbActive) thumbActiveDp.value else thumbNormalDp.value,
+        animationSpec = com.github.avbox.osc.ui.components.motionFastSpatialSpec<Float>(),
         label = "seekThumbRadius",
     ).value
     val thumbRadiusPx = with(density) { thumbRadiusDp.dp.toPx() }
@@ -502,7 +514,7 @@ private fun PlayerSeekRow(
         }
         val buffered: Float =
             if (state.duration > 0) state.bufferedPercent / 100f * SEEK_MAX else 0f
-        val trackHeight = SeekTrackHeight.toPx()
+        val trackHeight = trackHeightDp.toPx()
         val centerY = size.height / 2
         val corner = CornerRadius(trackHeight / 2)
         drawRoundRect(

@@ -201,6 +201,14 @@ internal fun playerDim(@DimenRes id: Int): Dp {
     return with(LocalDensity.current) { pxInt.toFloat().toDp() }
 }
 
+/** A2/上游对齐：直接按 mm 常量换算（PlayerDims 机制），用于 seek 轨道等无 resId 的尺寸 */
+@Composable
+internal fun playerDimMm(mm: Float): Dp {
+    val px = mm * playerMmScale()
+    val pxInt = if (px == 0f) 0 else px.roundToInt().coerceAtLeast(1)
+    return with(LocalDensity.current) { pxInt.toFloat().toDp() }
+}
+
 @Composable
 internal fun playerTextSize(@DimenRes id: Int): TextUnit {
     val res = LocalContext.current.resources

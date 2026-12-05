@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -26,12 +27,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.github.avbox.osc.R
+import com.github.avbox.osc.bean.VodInfo
 import com.github.avbox.osc.api.ApiConfig
 import com.github.avbox.osc.data.FollowDays
 import com.github.avbox.osc.ui.components.FollowReminderSheet
@@ -76,28 +80,43 @@ internal fun DetailContent(
         contentPadding = PaddingValues(top = inlineTopInset, bottom = 32.dp),
     ) {
         item(key = "hero") {
-            DetailHero(
-                title = info.name ?: "TVBox",
-                altTitle = info.en,
-                picture = info.pic,
-                year = info.year,
-                area = info.area,
-                type = info.type,
-                note = info.note,
-                description = description,
-                collected = collected,
-                followed = followRecord != null,
-                onPosterPic = onPosterPic,
-                onSeed = onSeed,
-                onBack = { activity.onBackPressedDispatcher.onBackPressed() },
-                onPlay = { vm.onPlayRequested(DetailPlaybackEntry.PlayCapsule) },
-                onMusic = { activity.openMusicPlayer() },
-                onCast = { activity.openCast() },
-                onCollect = { vm.toggleCollect() },
-                onFollow = { followScheduleOpen = true },
-                vm = vm,
-                rollPaused = heroRollPaused,
-            )
+            if (inlineTopInset > 0.dp) {
+                // A2 内嵌态：紧凑头部（小海报左 + 标题/meta/简介右 + 按钮排），
+                // 播放器已在顶部承载，这里不再渲染大 hero。
+                DetailInlineHeader(
+                    info = info,
+                    description = description,
+                    collected = collected,
+                    followed = followRecord != null,
+                    onCollect = { vm.toggleCollect() },
+                    onMusic = { activity.openMusicPlayer() },
+                    onCast = { activity.openCast() },
+                    onFollow = { followScheduleOpen = true },
+                )
+            } else {
+                DetailHero(
+                    title = info.name ?: "TVBox",
+                    altTitle = info.en,
+                    picture = info.pic,
+                    year = info.year,
+                    area = info.area,
+                    type = info.type,
+                    note = info.note,
+                    description = description,
+                    collected = collected,
+                    followed = followRecord != null,
+                    onPosterPic = onPosterPic,
+                    onSeed = onSeed,
+                    onBack = { activity.onBackPressedDispatcher.onBackPressed() },
+                    onPlay = { vm.onPlayRequested(DetailPlaybackEntry.PlayCapsule) },
+                    onMusic = { activity.openMusicPlayer() },
+                    onCast = { activity.openCast() },
+                    onCollect = { vm.toggleCollect() },
+                    onFollow = { followScheduleOpen = true },
+                    vm = vm,
+                    rollPaused = heroRollPaused,
+                )
+            }
         }
 
         if (episodes.isNotEmpty()) {
@@ -205,6 +224,90 @@ private fun LineCard(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             modifier = Modifier.padding(top = 6.dp),
+        )
+    }
+}
+/**
+ * A2 内嵌播放紧凑头部（上游 DetailInlineHeader 移植）：
+ * 小海报左 + 标题/meta/简介右 + 按钮排。播放器在顶部承载时替代大 hero。
+ */
+@Composable
+private fun DetailInlineHeader(
+    info: VodInfo,
+    description: String?,
+    collected: Boolean,
+    followed: Boolean,
+    onCollect: () -> Unit,
+    onMusic: () -> Unit,
+    onCast: () -> Unit,
+    onFollow: () -> Unit,
+) {
+    val meta = listOfNotNull(
+        info.note?.trim().takeIf { !it.isNullOrEmpty() },
+        info.year.takeIf { it > 0 }?.toString(),
+        info.area?.trim().takeIf { !it.isNullOrEmpty() },
+    ).joinToString(" · ")
+    val posterShape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(verticalAlignment = Alignment.Top) {
+            com.github.avbox.osc.ui.components.VodPoster(
+                name = info.name,
+                pic = info.pic,
+                year = info.year,
+                altName = info.en,
+                size = com.github.avbox.osc.ui.components.PosterSize.THUMB,
+                modifier = Modifier
+                    .width(96.dp)
+                    .height(144.dp)
+                    .shadow(2.dp, posterShape)
+                    .clip(posterShape),
+            )
+            Spacer(Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = info.name ?: "TVBox",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (meta.isNotEmpty()) {
+                    Text(
+                        text = meta,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+                if (!description.isNullOrEmpty()) {
+                    Text(
+                        text = description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+            }
+        }
+        DetailActionRow(
+            collected = collected,
+            followed = followed,
+            onCollect = onCollect,
+            onMusic = onMusic,
+            onCast = onCast,
+            onFollow = onFollow,
+            modifier = Modifier.padding(top = 12.dp),
         )
     }
 }

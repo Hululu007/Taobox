@@ -212,6 +212,7 @@ fun DetailScreen(activity: DetailActivity, vm: DetailViewModel) {
         }
     }
 
+    val detailSlowSpatialSpec = com.github.avbox.osc.ui.components.motionSlowSpatialSpec<Float>()
     val slideAnim = remember { Animatable(0f) }
 
     fun slideProgress(): Float = if (inTransition) slideAnim.value else if (full) 1f else 0f
@@ -220,7 +221,7 @@ fun DetailScreen(activity: DetailActivity, vm: DetailViewModel) {
         when {
             exitingFullscreen -> {
                 com.github.avbox.osc.util.DiagLog.i("GEST", "slide exiting start")
-                slideAnim.animateTo(0f, tween(EntrySlideDurationMs, easing = FastOutSlowInEasing))
+                slideAnim.animateTo(0f, detailSlowSpatialSpec)
                 try {
                     vm.onExitSlideFinished()
                     com.github.avbox.osc.util.DiagLog.i("GEST", "slide exiting finished")
@@ -232,7 +233,7 @@ fun DetailScreen(activity: DetailActivity, vm: DetailViewModel) {
             enteringFullscreen -> {
                 com.github.avbox.osc.util.DiagLog.i("GEST", "slide entering start")
                 activity.settleRotationAfterExit()
-                slideAnim.animateTo(1f, tween(EntrySlideDurationMs, easing = FastOutSlowInEasing))
+                slideAnim.animateTo(1f, detailSlowSpatialSpec)
                 vm.onEntrySlideFinished()
                 com.github.avbox.osc.util.DiagLog.i("GEST", "slide entering finished")
             }

@@ -292,6 +292,8 @@ private fun SheetOverlay(
 ) {
     val scope = rememberCoroutineScope()
     val collapse = remember { Animatable(1f) }
+    // 弹层展开/收起用 M3 spatial spring（上游 panelSpec），比固定 tween 更丝滑有质感
+    val panelSpec = com.github.avbox.osc.ui.components.motionSpatialSpec<Float>()
     // 面板展开进度同步给宿主 → OverlayBlurBox 背景模糊联动（B15）
     val sheetHost = LocalSheetHost.current
     LaunchedEffect(collapse, sheetHost) {
@@ -307,7 +309,7 @@ private fun SheetOverlay(
     val focusManager = LocalFocusManager.current
 
     LaunchedEffect(Unit) {
-        collapse.animateTo(0f, tween(durationMs))
+        collapse.animateTo(0f, panelSpec)
         entered = true
     }
 
@@ -322,7 +324,7 @@ private fun SheetOverlay(
         focusManager.clearFocus(force = true)
         keyboard?.hide()
         scope.launch {
-            collapse.animateTo(1f, tween(durationMs))
+            collapse.animateTo(1f, panelSpec)
             if (after == null) {
                 plainDismissPending = false
                 onDismissRequest()
@@ -487,7 +489,7 @@ private fun SheetSurface(
                                         if (dismiss) {
                                             dismiss()
                                         } else {
-                                            scope.launch { collapse.animateTo(0f, tween(durationMs)) }
+                                            scope.launch { collapse.animateTo(0f, panelSpec) }
                                         }
                                     },
                                 ),

@@ -727,6 +727,11 @@ class PlayContainer(activity: Activity) : FrameLayout(activity), CustomAdapt, Pl
         }
     }
 
+    /** A2：内嵌播放模式（底栏紧凑布局） */
+    fun setInlineMode(inlineMode: Boolean) {
+        playerController?.getUiState()?.updateInlineMode(inlineMode)
+    }
+
     override fun toggleControllerControls() {
         if (playerController != null) {
             playerController.toggleControlBar()
