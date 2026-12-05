@@ -349,6 +349,7 @@ class PlaybackRetryDelegate(private val host: Host) {
         AppLog.i("echo-iso-refresh-resolve: " + host.webPlayUrl())
         host.stopParse()
         host.initParseLoadFound()
+        host.initParseLoadFound()
         if (!host.isCrossContentReuseAllowed()) host.view()?.releasePlayer()
         host.play(false)
         return true
