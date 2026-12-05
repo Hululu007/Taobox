@@ -167,10 +167,6 @@ fun DetailScreen(activity: DetailActivity, vm: DetailViewModel) {
         }
     }
 
-    LaunchedEffect(full, playSignal) {
-        if (activity.playContainer == null && (full || playSignal > 0)) activity.ensurePlayContainer()
-    }
-
     // A2：播放模式变化（Inline↔Fullscreen↔Detail）时刷新 previewMode 与方向策略
     val playModeForEffect by vm.playMode.collectAsState()
     LaunchedEffect(playModeForEffect) {
@@ -205,6 +201,21 @@ fun DetailScreen(activity: DetailActivity, vm: DetailViewModel) {
             }
         }
     }
+
+    // 上游：内嵌模式先等 morph 飞行海报落位(>=0.92)再创建播放器，画面与海报同刻到位
+    suspend fun awaitInlineLanding(): Boolean {
+        if (vm.playMode.value != com.github.avbox.osc.ui.DetailPlayMode.Inline) return true
+        androidx.compose.runtime.snapshotFlow { morph.value }.first { it >= com.github.avbox.osc.ui.DetailInlineSettleProgress }
+        return vm.playMode.value != com.github.avbox.osc.ui.DetailPlayMode.Detail
+    }
+
+    LaunchedEffect(full, playSignal) {
+        if (activity.playContainer == null && (full || playSignal > 0)) {
+            if (!awaitInlineLanding()) return@LaunchedEffect
+            activity.ensurePlayContainer()
+        }
+    }
+
     // A2：Inline 内嵌模式——播放器顶到屏幕最上，内容区下移避开
     val inlineActive = playModeForEffect == com.github.avbox.osc.ui.DetailPlayMode.Inline && !fullBox
     val statusTop = with(androidx.compose.ui.platform.LocalDensity.current) {
