@@ -579,6 +579,7 @@ class DetailViewModel : ViewModel(), TmdbPosterCache {
 
     internal fun applyPlaybackEntry(entry: DetailPlaybackEntry, resumable: Boolean = false) {
         val plan = DetailPlaybackPolicy.plan(entry, resumable)
+        com.github.avbox.osc.util.DiagLog.i("PLAY", "applyEntry=$entry enterFull=${plan.enterFullScreen} start=${plan.startPlayback}")
         if (plan.enterFullScreen) enterFullscreen()
         if (plan.startPlayback) _playSignal.value += 1
     }

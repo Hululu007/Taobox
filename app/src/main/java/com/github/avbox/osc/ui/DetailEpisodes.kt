@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -500,43 +501,116 @@ internal fun EpisodeSheet(vm: DetailViewModel, slideFromEnd: Boolean, showQualit
             val gridModifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-            androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
-                state = gridState,
-                columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(gridColumnCount),
-                modifier = gridModifier,
-                contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
-                    bottom = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding() + 16.dp,
-                ),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                gridItemsIndexed(episodes) { index, ep ->
-                    FilterChip(
-                        selected = index == playIndex,
-                        onClick = {
-                            vm.onEpisodeClick(index)
-                            dismissAnimated()
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(40.dp),
-                        label = {
-                            Text(
-                                text = ep.name ?: (index + 1).toString(),
-                                maxLines = 1,
-                                softWrap = false,
-                                textAlign = TextAlign.Center,
-                                fontSize = 13.sp,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.fillMaxWidth(),
+            // 选集横向分页：有分组时按组 HorizontalPager 左右滑翻页，每组独立网格；
+            // 无分组（集数少）保持单网格。布局结构不变，只把长网格拆成按页。
+            if (groups.isNotEmpty()) {
+                val pagerState = androidx.compose.foundation.pager.rememberPagerState(
+                    initialPage = selectedGroup.coerceIn(0, (groups.size - 1).coerceAtLeast(0)),
+                    pageCount = { groups.size },
+                )
+                // chips 点击 → 翻页
+                LaunchedEffect(selectedGroup) {
+                    if (selectedGroup in 0 until pagerState.pageCount &&
+                        pagerState.currentPage != selectedGroup
+                    ) {
+                        pagerState.animateScrollToPage(selectedGroup)
+                    }
+                }
+                // 滑动翻页 → 同步 chips 选中
+                LaunchedEffect(pagerState) {
+                    snapshotFlow { pagerState.currentPage }.collect { page ->
+                        if (page != selectedGroup) selectedGroup = page
+                    }
+                }
+                androidx.compose.foundation.pager.HorizontalPager(
+                    state = pagerState,
+                    modifier = gridModifier,
+                ) { page ->
+                    val start = page * groupCount
+                    val end = minOf(start + groupCount, episodes.size)
+                    val pageEpisodes = episodes.subList(start, end)
+                    val pageGridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+                    androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                        state = pageGridState,
+                        columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(gridColumnCount),
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            bottom = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding() + 16.dp,
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        gridItemsIndexed(pageEpisodes) { localIndex, ep ->
+                            val index = start + localIndex
+                            FilterChip(
+                                selected = index == playIndex,
+                                onClick = {
+                                    com.github.avbox.osc.util.DiagLog.i("EP", "click idx=$index page=$page")
+                                    vm.onEpisodeClick(index)
+                                    dismissAnimated()
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(40.dp),
+                                label = {
+                                    Text(
+                                        text = ep.name ?: (index + 1).toString(),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        textAlign = TextAlign.Center,
+                                        fontSize = 13.sp,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                },
+                                contentPadding = PaddingValues(horizontal = 6.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = MaterialTheme.colorScheme.filterChipColors(),
                             )
-                        },
-                        contentPadding = PaddingValues(horizontal = 6.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = MaterialTheme.colorScheme.filterChipColors(),
-                    )
+                        }
+                    }
+                }
+            } else {
+                androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                    state = gridState,
+                    columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(gridColumnCount),
+                    modifier = gridModifier,
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        bottom = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding() + 16.dp,
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    gridItemsIndexed(episodes) { index, ep ->
+                        FilterChip(
+                            selected = index == playIndex,
+                            onClick = {
+                                vm.onEpisodeClick(index)
+                                dismissAnimated()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(40.dp),
+                            label = {
+                                Text(
+                                    text = ep.name ?: (index + 1).toString(),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    textAlign = TextAlign.Center,
+                                    fontSize = 13.sp,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            },
+                            contentPadding = PaddingValues(horizontal = 6.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = MaterialTheme.colorScheme.filterChipColors(),
+                        )
+                    }
                 }
             }
         }

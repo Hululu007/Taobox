@@ -43,7 +43,14 @@ object DiagLog {
             null
         } ?: return null
         val f = File(dir, "diag.log")
-        if (f.length() > 4L * 1024 * 1024) f.delete()
+        // 轮转而非直接删：超 4MB 时旧日志留一份 .1 备份再开新文件，排查可翻上一段
+        if (f.length() > 4L * 1024 * 1024) {
+            runCatching {
+                val backup = File(dir, "diag.log.1")
+                if (backup.exists()) backup.delete()
+                f.renameTo(backup)
+            }
+        }
         return f
     }
 

@@ -1042,6 +1042,14 @@ class PlayerEngine(
         AppLog.i("echo-Exo retry as HLS: $path")
         val hlsSource = mediaSources.hlsMediaSource(path, copyHeaders(currentHeaders)) ?: return false
         mediaSource = hlsSource
+        // BDAV 升级后若因 BdavSkipException 回退 HLS，重置 ISO 会话标记，
+        // 否则后续 seek/时长查询仍按 ISO 走导致错误（上游 BdavRetryDecision）。
+        if (com.github.avbox.osc.player.engine.iso.shouldResetIsoSessionOnHlsRetry(retriedAsBdav, error)) {
+            isoSession = false
+            retriedAsBdav = false
+            AppLog.i("echo-iso-session-reset:hls-retry")
+            com.github.avbox.osc.util.DiagLog.i("ISO", "session reset on hls retry (bdav skip)")
+        }
         retryAsHlsListener?.invoke()
         exo.setMediaSource(hlsSource, startPositionMs)
         startPositionApplied = true

@@ -81,6 +81,9 @@ fun RecordsPage(
     val followingItems by followingVm.items.collectAsStateWithLifecycle()
 
     var mode by rememberSaveable { mutableStateOf(RecordsMode.History) }
+    LaunchedEffect(mode) {
+        com.github.avbox.osc.util.DiagLog.i("RECORDS", "mode=$mode")
+    }
     val historyEdit by historyVm.editMode.collectAsStateWithLifecycle()
     val historySelected by historyVm.selected.collectAsStateWithLifecycle()
     val collectEdit by collectVm.editMode.collectAsStateWithLifecycle()
@@ -192,6 +195,7 @@ fun RecordsPage(
                                     isFollowing -> RecordsDialog.DeleteSelectedFollowing
                                     else -> RecordsDialog.DeleteSelectedCollect
                                 }
+                                com.github.avbox.osc.util.DiagLog.i("RECORDS", "topDeleteSelected mode=$mode n=$selectedCount")
                             },
                         )
                     } else {
@@ -205,6 +209,7 @@ fun RecordsPage(
                                         isFollowing -> followingVm.enterEdit()
                                         else -> collectVm.enterEdit()
                                     }
+                                    com.github.avbox.osc.util.DiagLog.i("RECORDS", "topEnterEdit mode=$mode")
                                 },
                             )
                         }
@@ -221,6 +226,7 @@ fun RecordsPage(
                                     isFollowing -> RecordsDialog.ClearFollowing
                                     else -> RecordsDialog.ClearCollect
                                 }
+                                com.github.avbox.osc.util.DiagLog.i("RECORDS", "topClear mode=$mode")
                             },
                         )
                     }

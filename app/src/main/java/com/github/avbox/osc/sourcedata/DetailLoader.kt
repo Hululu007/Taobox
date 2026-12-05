@@ -25,6 +25,10 @@ class DetailLoader(
     private val resultParser: SourceResultParser,
 ) {
 
+    // 详情内存缓存：短时间重复进同一部剧秒开（TTL 60s，LRU 8 条）。
+    // fallback（换源回退）请求不走缓存，确保拿到新源的真实响应。
+    private val detailCache = DetailMemoryCache()
+
     suspend fun getDetail(sourceKey: String?, urlid: String) {
         getDetail(sourceKey, urlid, false)
     }
@@ -75,6 +79,16 @@ class DetailLoader(
 
     private suspend fun detailFromSpider(sourceBean: SourceBean, id: String, fallback: Boolean, requestToken: Int?) {
         withContext(Dispatchers.IO) {
+            val cacheKey = DetailMemoryCache.key(sourceBean.key, id)
+            // 非回退请求先查缓存：命中直接解析，省去 spider 调用
+            if (!fallback) {
+                val cached = detailCache.get(cacheKey)
+                if (cached != null) {
+                    com.github.avbox.osc.util.DiagLog.i("DETAIL", "cache hit key=$cacheKey len=${cached.length}")
+                    resultParser.json(detailResult, cached, sourceBean.key, "", requestToken)
+                    return@withContext
+                }
+            }
             val json = BoundedCall.call(Callable<String> {
                 val sp = ApiConfig.get().getCSP(sourceBean)
                 val ids = ArrayList<String>()
@@ -89,6 +103,7 @@ class DetailLoader(
             val body = json.orEmpty()
             AppLog.i("echo-detail-body key=" + sourceBean.key + " id=" + id + " len=" + body.length
                     + " fallback=" + fallback + " head=" + body.take(200).replace('\n', ' '))
+            if (!fallback && body.isNotEmpty()) detailCache.put(cacheKey, body)
             resultParser.json(detailResult, json, sourceBean.key, "", requestToken)
         }
     }
@@ -105,6 +120,22 @@ class DetailLoader(
         }
 
         try {
+            val cacheKey = DetailMemoryCache.key(sourceBean.key, id)
+            // 非回退请求先查缓存
+            if (!fallback) {
+                val cached = detailCache.get(cacheKey)
+                if (cached != null) {
+                    com.github.avbox.osc.util.DiagLog.i("DETAIL", "cache hit api key=$cacheKey len=${cached.length}")
+                    withContext(Dispatchers.IO) {
+                        if (type == 0) {
+                            resultParser.xml(detailResult, cached, sourceBean.key, "", requestToken)
+                        } else {
+                            resultParser.json(detailResult, cached, sourceBean.key, "", requestToken)
+                        }
+                    }
+                    return
+                }
+            }
             val body = SourceHelper.siteGet(sourceBean) {
                 params("ac", if (type == 0) "videolist" else "detail")
                 params("ids", id)
@@ -113,6 +144,7 @@ class DetailLoader(
                 }
             }
             withContext(Dispatchers.IO) {
+                if (!fallback && !body.isNullOrEmpty()) detailCache.put(cacheKey, body)
                 if (type == 0) {
                     resultParser.xml(detailResult, body, sourceBean.key, "", requestToken)
                 } else {

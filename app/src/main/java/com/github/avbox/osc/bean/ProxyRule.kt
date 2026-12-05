@@ -41,7 +41,15 @@ class ProxyRule : Comparable<ProxyRule> {
         for (url in getUrls()) {
             if (TextUtils.isEmpty(url)) continue
             val uri = Uri.parse(url)
-            if (isValid(uri)) uris?.add(uri)
+            if (isValid(uri)) {
+                uris?.add(uri)
+            } else {
+                // 宽松解析兜底（上游 ProxyRule looseTarget）：Uri.parse 对某些
+                // 非常规代理地址（含特殊字符/IPv6/非标准端口写法）解析失败，
+                // 手工拆 scheme://[user@]host:port 再构造，避免整条规则被丢。
+                val loose = looseParse(url)
+                if (loose != null) uris?.add(loose)
+            }
         }
         proxies = ArrayList()
         for (uri in uris.orEmpty()) {
@@ -80,6 +88,31 @@ class ProxyRule : Comparable<ProxyRule> {
 
     private fun isValid(uri: Uri?): Boolean {
         return uri != null && uri.scheme != null && uri.host != null && uri.port > 0
+    }
+
+    /** 宽松解析 scheme://[user@]host:port，Uri.parse 失败时兜底（上游 looseTarget 思路） */
+    private fun looseParse(url: String): Uri? {
+        val schemeEnd = url.indexOf("://")
+        if (schemeEnd <= 0) return null
+        val scheme = url.substring(0, schemeEnd)
+        var rest = url.substring(schemeEnd + 3)
+        val cut = rest.indexOfFirst { it == '/' || it == '?' || it == '#' }
+        if (cut >= 0) rest = rest.substring(0, cut)
+        var userInfo: String? = null
+        val at = rest.lastIndexOf('@')
+        if (at >= 0) {
+            userInfo = rest.substring(0, at)
+            rest = rest.substring(at + 1)
+        }
+        val colon = rest.lastIndexOf(':')
+        if (colon <= 0) return null
+        val host = rest.substring(0, colon)
+        val port = rest.substring(colon + 1).trim().toIntOrNull() ?: return null
+        if (host.isEmpty() || port <= 0) return null
+        if (host.any { it.isWhitespace() }) return null
+        val rebuilt = scheme + "://" + (if (userInfo != null) "$userInfo@" else "") + host + ":" + port
+        val uri = Uri.parse(rebuilt)
+        return if (isValid(uri)) uri else null
     }
 
     private fun create(uri: Uri): java.net.Proxy? {

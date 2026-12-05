@@ -141,15 +141,18 @@ internal class FollowingViewModel(
     fun enterEdit(id: Int? = null) {
         _editMode.value = true
         _selected.value = if (id == null) emptySet() else setOf(id)
+        com.github.avbox.osc.util.DiagLog.i("FOLLOW", "enterEdit id=$id selected=${_selected.value.size}")
     }
 
     fun exitEdit() {
         _editMode.value = false
         _selected.value = emptySet()
+        com.github.avbox.osc.util.DiagLog.i("FOLLOW", "exitEdit")
     }
 
     fun toggleSelected(id: Int) {
         _selected.value = if (id in _selected.value) _selected.value - id else _selected.value + id
+        com.github.avbox.osc.util.DiagLog.i("FOLLOW", "toggle id=$id now=${_selected.value.size}")
     }
 
     fun pruneSelection(ids: Set<Int>) {
@@ -163,14 +166,18 @@ internal class FollowingViewModel(
         if (ids.isEmpty()) return
         exitEdit()
         viewModelScope.launch(Dispatchers.IO) {
-            follows.deleteSelected(ids)
+            runCatching { follows.deleteSelected(ids) }
+                .onSuccess { com.github.avbox.osc.util.DiagLog.i("FOLLOW", "deleteSelected ok n=${ids.size}") }
+                .onFailure { com.github.avbox.osc.util.DiagLog.e("FOLLOW", "deleteSelected fail: ${it.message}", it) }
         }
     }
 
     fun deleteAll() {
         exitEdit()
         viewModelScope.launch(Dispatchers.IO) {
-            follows.deleteAll()
+            runCatching { follows.deleteAll() }
+                .onSuccess { com.github.avbox.osc.util.DiagLog.i("FOLLOW", "deleteAll ok") }
+                .onFailure { com.github.avbox.osc.util.DiagLog.e("FOLLOW", "deleteAll fail: ${it.message}", it) }
         }
     }
 }
