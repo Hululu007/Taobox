@@ -206,7 +206,7 @@
     <string name="tab_records">Records</string>
     <string name="tab_following">Following</string>
     <string name="tab_offline">Offline</string>
-    <string name="tab_mine">Me</string>
+    <string name="tab_mine">Settings</string>
     <string name="weekday_mon">Mon</string>
     <string name="weekday_tue">Tue</string>
     <string name="weekday_wed">Wed</string>

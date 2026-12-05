@@ -95,6 +95,6 @@
     <string name="settings_group_preload_cache">預載與緩存</string>
     <string name="tab_records">記錄</string>
     <string name="tab_following">追劇</string>
-    <string name="tab_mine">我的</string>
+    <string name="tab_mine">設定</string>
     <string name="following_empty">暫無追劇</string>
 </resources>

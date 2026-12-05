@@ -1,6 +1,9 @@
 package com.github.avbox.osc.ui.components
 
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -158,6 +161,9 @@ fun SettingsOptionMenuRow(
     enabled: Boolean = true,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    // 记录手指按下坐标（相对本行），菜单从点击处弹出（上游跟随手指体验）
+    var pressOffset by remember { mutableStateOf(androidx.compose.ui.unit.IntOffset.Zero) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
     Box(modifier = modifier) {
         SettingsRow(
             title = title,
@@ -166,9 +172,21 @@ fun SettingsOptionMenuRow(
             enabled = enabled,
             iconRes = iconRes,
             leadingIconRes = leadingIconRes,
-            onClick = if (enabled) ({ expanded = true }) else null,
+            onClick = null,
+            modifier = Modifier.pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                detectTapGestures { offset ->
+                    pressOffset = androidx.compose.ui.unit.IntOffset(offset.x.toInt(), offset.y.toInt())
+                    expanded = true
+                }
+            },
         )
-        Box(modifier = Modifier.align(Alignment.BottomEnd)) {
+        // 菜单锚定到手指按下位置：用零尺寸 Box 偏移到点击坐标，DropdownMenu 从该点展开
+        Box(
+            modifier = Modifier
+                .offset { pressOffset }
+                .size(0.dp),
+        ) {
             AVBoxOptionMenu(
                 expanded = expanded,
                 options = options,

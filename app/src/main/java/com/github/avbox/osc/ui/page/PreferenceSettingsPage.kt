@@ -155,10 +155,27 @@ fun PreferenceSettingsScreen(onNavigateBack: () -> Unit) {
                 SettingsCard(SettingsCardPosition.FIRST) {
                     LanguageRow()
                 }
-                SettingsCard(SettingsCardPosition.LAST) {
+                SettingsCard(SettingsCardPosition.MIDDLE) {
                     CollectColumnsRow(
                         columns = uiConfig.collectColumns,
                         onSelect = { columns -> UiSettingsState.collectColumns = columns },
+                    )
+                }
+                SettingsCard(SettingsCardPosition.LAST) {
+                    // 详情页播放方式（抽屉式下拉菜单，上游样式，放语言与布局组）
+                    val detailPlayFullLabel = stringResource(R.string.settings_detail_play_fullscreen)
+                    val detailPlayInlineLabel = stringResource(R.string.settings_detail_play_inline)
+                    SettingsOptionMenuRow(
+                        title = stringResource(R.string.settings_detail_play),
+                        leadingIconRes = R.drawable.ic_pref_detail_play,
+                        valueText = if (detailPlayFull) detailPlayFullLabel else detailPlayInlineLabel,
+                        options = listOf(detailPlayFullLabel, detailPlayInlineLabel),
+                        selectedIndex = if (detailPlayFull) 0 else 1,
+                        onSelect = { index ->
+                            detailPlayFull = index == 0
+                            com.github.avbox.osc.util.KV.put(com.github.avbox.osc.util.KVKeys.DETAIL_PLAY_FULLSCREEN, index == 0)
+                            com.github.avbox.osc.util.DiagLog.i("SET", "detailPlayFull=${index == 0}")
+                        },
                     )
                 }
             }
@@ -302,23 +319,6 @@ fun PreferenceSettingsScreen(onNavigateBack: () -> Unit) {
                         leadingIconRes = R.drawable.ic_pref_danmu,
                         checked = danmuConfig.open,
                         onCheckedChange = { DanmuSettingsState.open = it },
-                    )
-                }
-                SettingsCard(SettingsCardPosition.MIDDLE) {
-                    // A2：详情页播放方式（上游下拉菜单样式：直接全屏/留在小窗）
-                    val detailPlayFullLabel = stringResource(R.string.settings_detail_play_fullscreen)
-                    val detailPlayInlineLabel = stringResource(R.string.settings_detail_play_inline)
-                    SettingsOptionMenuRow(
-                        title = stringResource(R.string.settings_detail_play),
-                        leadingIconRes = R.drawable.ic_pref_detail_play,
-                        valueText = if (detailPlayFull) detailPlayFullLabel else detailPlayInlineLabel,
-                        options = listOf(detailPlayFullLabel, detailPlayInlineLabel),
-                        selectedIndex = if (detailPlayFull) 0 else 1,
-                        onSelect = { index ->
-                            detailPlayFull = index == 0
-                            com.github.avbox.osc.util.KV.put(com.github.avbox.osc.util.KVKeys.DETAIL_PLAY_FULLSCREEN, index == 0)
-                            com.github.avbox.osc.util.DiagLog.i("SET", "detailPlayFull=${index == 0}")
-                        },
                     )
                 }
                 SettingsCard(SettingsCardPosition.MIDDLE) {
