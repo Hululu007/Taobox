@@ -320,16 +320,22 @@ fun SettingsPage(
             }
 
             SettingsGroup(title = null) {
-                // 办流量卡入口：与关于/访问仓库同组，放在关于上面
-                var showCardChannels by androidx.compose.runtime.remember {
-                    androidx.compose.runtime.mutableStateOf(false)
-                }
                 SettingsCard(SettingsCardPosition.FIRST) {
-                    SettingsRow(
+                    // 办流量卡：抽屉式下拉菜单选渠道（跟随手指弹出），替代居中 Dialog
+                    SettingsOptionMenuRow(
                         title = "办流量卡",
                         subtitle = "查看可用渠道",
-                        iconRes = R.drawable.ic_sim_card,
-                        onClick = { showCardChannels = true },
+                        leadingIconRes = R.drawable.ic_sim_card,
+                        valueText = "",
+                        options = listOf("渠道 1", "渠道 2"),
+                        selectedIndex = -1,
+                        onSelect = { idx ->
+                            openExternalUrl(
+                                context,
+                                if (idx == 0) "http://ka.dandanhou.net/index?k=K3JGN1E5Z28rZVk9"
+                                else "https://web.haokalingqu.com/home/c92ccd5a53645a76",
+                            )
+                        },
                     )
                 }
 
@@ -351,27 +357,6 @@ fun SettingsPage(
                             onClick = { openExternalUrl(context, GITHUB_REPO_URL) },
                         )
                     }
-                }
-                if (showCardChannels) {
-                    AVBoxAlertDialog(
-                        onDismissRequest = { showCardChannels = false },
-                        title = { Text("办流量卡") },
-                        text = { Text("请选择渠道，将跳转到浏览器打开") },
-                        confirmButton = {
-                            Row(
-                                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
-                            ) {
-                                TextButton(onClick = {
-                                    showCardChannels = false
-                                    openExternalUrl(context, "http://ka.dandanhou.net/index?k=K3JGN1E5Z28rZVk9")
-                                }) { Text("渠道 1") }
-                                TextButton(onClick = {
-                                    showCardChannels = false
-                                    openExternalUrl(context, "https://web.haokalingqu.com/home/c92ccd5a53645a76")
-                                }) { Text("渠道 2") }
-                            }
-                        },
-                    )
                 }
             }
         }
