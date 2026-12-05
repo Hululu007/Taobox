@@ -1,6 +1,7 @@
 package com.github.avbox.osc.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -30,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import kotlin.math.roundToInt
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawWithContent
@@ -398,27 +400,25 @@ private fun Modifier.headerMorphHeight(
     inset: androidx.compose.ui.unit.Dp,
     heroHeightPx: () -> Int,
     inlineHeightPx: () -> Int,
-): Modifier = this.then(
-    androidx.compose.ui.layout.layout { measurable, constraints ->
-        val settle = inlineSettleProgress(progress())
-        val childConstraints = androidx.compose.ui.unit.Constraints(
-            minWidth = 0,
-            maxWidth = constraints.maxWidth,
-            minHeight = 0,
-            maxHeight = androidx.compose.ui.unit.Constraints.Infinity,
-        )
-        val natural = measurable.measure(childConstraints)
-        val insetPx = inset.toPx() * settle
-        val from = heroHeightPx().takeIf { it > 0 } ?: natural.height
-        val to = inlineHeightPx().takeIf { it > 0 } ?: natural.height
-        val height = when {
-            settle <= 0f -> natural.height
-            settle >= 1f -> (inset.toPx() + to).roundToInt()
-            else -> (insetPx + from + (to - from) * settle).roundToInt()
-        }.coerceAtLeast(0)
-        val width = if (constraints.maxWidth == androidx.compose.ui.unit.Constraints.Infinity) natural.width else constraints.maxWidth
-        layout(width, height) {
-            natural.place(0, 0)
-        }
+): Modifier = this.layout { measurable, constraints ->
+    val settle = inlineSettleProgress(progress())
+    val childConstraints = androidx.compose.ui.unit.Constraints(
+        minWidth = 0,
+        maxWidth = constraints.maxWidth,
+        minHeight = 0,
+        maxHeight = androidx.compose.ui.unit.Constraints.Infinity,
+    )
+    val natural = measurable.measure(childConstraints)
+    val insetPx = inset.toPx() * settle
+    val from = heroHeightPx().takeIf { it > 0 } ?: natural.height
+    val to = inlineHeightPx().takeIf { it > 0 } ?: natural.height
+    val height = when {
+        settle <= 0f -> natural.height
+        settle >= 1f -> (inset.toPx() + to).roundToInt()
+        else -> (insetPx + from + (to - from) * settle).roundToInt()
+    }.coerceAtLeast(0)
+    val width = if (constraints.maxWidth == androidx.compose.ui.unit.Constraints.Infinity) natural.width else constraints.maxWidth
+    layout(width, height) {
+        natural.place(0, 0)
     }
-)
+}

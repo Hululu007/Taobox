@@ -196,18 +196,18 @@ fun DetailScreen(activity: DetailActivity, vm: DetailViewModel) {
 
     // 飞行海报起点（大 hero 图区）与终点（内嵌小海报）
     val morphSourceRect = androidx.compose.ui.unit.DpRect(
-        left = 0f, top = 0f,
-        width = configuration.screenWidthDp.toFloat(),
-        height = detailHeroImageHeight(configuration.screenHeightDp).value,
+        androidx.compose.ui.unit.DpOffset(0.dp, 0.dp),
+        androidx.compose.ui.unit.DpSize(
+            configuration.screenWidthDp.dp,
+            detailHeroImageHeight(configuration.screenHeightDp),
+        ),
     )
     val morphTargetTop = with(LocalDensity.current) {
         ((statusTop + inlinePlayerHeight).roundToPx() + DetailInlineHeaderVerticalPadding.roundToPx()).toDp().value
     }
     val morphTargetRect = androidx.compose.ui.unit.DpRect(
-        left = DetailInlineHeaderHorizontalPadding.value,
-        top = morphTargetTop,
-        width = DetailInlinePosterWidth.value,
-        height = DetailInlinePosterHeight.value,
+        androidx.compose.ui.unit.DpOffset(DetailInlineHeaderHorizontalPadding, morphTargetTop.dp),
+        androidx.compose.ui.unit.DpSize(DetailInlinePosterWidth, DetailInlinePosterHeight),
     )
     val morphImage = backdropSource
     val morphVisible by remember(playModeForEffect, morphImage) {
@@ -442,6 +442,7 @@ fun DetailScreen(activity: DetailActivity, vm: DetailViewModel) {
                             .height(inlinePlayerHeight + statusTop)
                             .background(Color.Black),
                     ) {
+                        com.github.avbox.osc.ui.components.RegisterOverlayBlurSuppression()
                         AndroidView(
                             factory = { playerContainer },
                             modifier = Modifier.fillMaxSize(),
@@ -455,6 +456,7 @@ fun DetailScreen(activity: DetailActivity, vm: DetailViewModel) {
                                 IntOffset(((1f - slideProgress()) * slideWidthPx).toInt(), 0)
                             },
                     ) {
+                        com.github.avbox.osc.ui.components.RegisterOverlayBlurSuppression()
                         AndroidView(
                             factory = { playerContainer },
                             modifier = Modifier.fillMaxSize(),
@@ -526,8 +528,8 @@ private fun DetailMorphPoster(
 ) {
     val density = LocalDensity.current
     val context = coil3.compose.LocalPlatformContext.current
-    val sourceWidthPx = with(density) { source.width.dp.roundToPx() }
-    val sourceHeightPx = with(density) { source.height.dp.roundToPx() }
+    val sourceWidthPx = with(density) { source.width.roundToPx() }
+    val sourceHeightPx = with(density) { source.height.roundToPx() }
     val heroRequest = remember(context, imageUrl, sourceWidthPx, sourceHeightPx) {
         coil3.request.ImageRequest.Builder(context)
             .data(imageUrl)

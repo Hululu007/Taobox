@@ -39,3 +39,13 @@ fun SuppressOverlayBlurWhileVisible(visible: Boolean) {
         onDispose { if (visible) state.release() }
     }
 }
+
+/** 上游 RegisterOverlayBlurSuppression：播放器组合期间登记抑制（视频不被弹层模糊） */
+@Composable
+fun RegisterOverlayBlurSuppression() {
+    val suppression = LocalOverlayBlurSuppression.current ?: return
+    DisposableEffect(suppression) {
+        suppression.acquire()
+        onDispose { suppression.release() }
+    }
+}

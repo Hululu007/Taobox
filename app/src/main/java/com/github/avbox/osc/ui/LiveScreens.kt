@@ -222,6 +222,7 @@ private fun PlayerArea(state: LivePlayUiState, actions: LivePlayActions, modifie
     val videoView = actions.player.videoView()
     Box(modifier = modifier.background(Color.Black)) {
         if (videoView != null) {
+            com.github.avbox.osc.ui.components.RegisterOverlayBlurSuppression()
             AndroidView(
                 factory = { videoView },
                 modifier = Modifier.fillMaxSize(),
