@@ -1047,7 +1047,6 @@ class PlayerEngine(
         if (com.github.avbox.osc.player.engine.iso.shouldResetIsoSessionOnHlsRetry(retriedAsBdav, error)) {
             isoSession = false
             retriedAsBdav = false
-            AppLog.i("echo-iso-session-reset:hls-retry")
             com.github.avbox.osc.util.DiagLog.i("ISO", "session reset on hls retry (bdav skip)")
         }
         retryAsHlsListener?.invoke()
