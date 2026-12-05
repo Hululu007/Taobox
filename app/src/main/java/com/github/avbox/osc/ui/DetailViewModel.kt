@@ -1471,6 +1471,11 @@ class DetailViewModel : ViewModel(), TmdbPosterCache {
         _qualityOptions.value = emptyList()
         _qualitySelected.value = 0
         commitVodInfo(info.copy(playFlag = flagName, playIndex = newIndex))
+        // 手动换线路后若已在播放态，立即用新线路重播（上游也缺这步导致点击无效）
+        if (_playSignal.value > 0) {
+            com.github.avbox.osc.util.DiagLog.i("PLAY", "manual line switch -> replay flag=$flagName idx=$newIndex")
+            _playSignal.value += 1
+        }
     }
 
     fun toggleReverse() {
