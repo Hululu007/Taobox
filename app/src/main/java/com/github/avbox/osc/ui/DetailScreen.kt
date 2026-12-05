@@ -526,15 +526,10 @@ private fun DetailMorphPoster(
     imageUrl: String,
     entering: Boolean,
 ) {
-    val density = LocalDensity.current
     val context = coil3.compose.LocalPlatformContext.current
-    val sourceWidthPx = with(density) { source.w.roundToPx() }
-    val sourceHeightPx = with(density) { source.h.roundToPx() }
-    val heroRequest = remember(context, imageUrl, sourceWidthPx, sourceHeightPx) {
+    val heroRequest = remember(context, imageUrl) {
         coil3.request.ImageRequest.Builder(context)
             .data(imageUrl)
-            .size(coil3.size.Size(sourceWidthPx, sourceHeightPx))
-            .transitionFactory(coil3.transition.Transition.Factory.NONE)
             .build()
     }
 
