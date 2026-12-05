@@ -263,6 +263,8 @@
     <string name="following_not_watched">Not watched yet</string>
     <string name="following_watched">Already watched</string>
     <string name="following_delete_selected_message">Remove %1$d selected shows from following?</string>
+    <string name="following_clear">Clear following</string>
+    <string name="following_clear_message">This will remove all followed shows and cannot be undone</string>
     <string name="toast_follow_saved">Added to following</string>
     <string name="collect_clear_message">This will delete all favorites and cannot be undone</string>
     <string name="collect_uncollect_message">Remove “%1$s” from favorites?</string>

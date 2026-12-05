@@ -166,4 +166,11 @@ internal class FollowingViewModel(
             follows.deleteSelected(ids)
         }
     }
+
+    fun deleteAll() {
+        exitEdit()
+        viewModelScope.launch(Dispatchers.IO) {
+            follows.deleteAll()
+        }
+    }
 }

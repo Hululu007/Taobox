@@ -263,6 +263,8 @@
     <string name="following_not_watched">還沒有看</string>
     <string name="following_watched">已經看了</string>
     <string name="following_delete_selected_message">確定刪除選中的 %1$d 部追劇嗎？</string>
+    <string name="following_clear">清空追劇</string>
+    <string name="following_clear_message">將刪除全部追劇，此操作不可恢復</string>
     <string name="toast_follow_saved">已加入追劇</string>
     <string name="collect_clear_message">將刪除全部收藏，此操作無法復原</string>
     <string name="collect_uncollect_message">取消收藏「%1$s」？</string>

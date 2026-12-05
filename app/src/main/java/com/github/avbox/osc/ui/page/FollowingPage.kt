@@ -66,78 +66,51 @@ fun FollowingPage(
     contentPadding: PaddingValues = PaddingValues(0.dp),
 ) {
     val vm: FollowingViewModel = viewModel()
-    val context = LocalContext.current
-    val navStart = contentPadding.calculateStartPadding(LocalLayoutDirection.current)
-    val navBottom = contentPadding.calculateBottomPadding()
+    FollowingTab(
+        vm = vm,
+        editMode = false,
+        selected = emptySet(),
+        onToggleSelected = {},
+        navStart = contentPadding.calculateStartPadding(LocalLayoutDirection.current),
+        navBottom = contentPadding.calculateBottomPadding(),
+        standalone = true,
+    )
+}
 
+/**
+ * 追剧内容区。standalone=true 时自带顶栏（独立页用）；
+ * 嵌入记录页时 standalone=false，编辑/删除由记录页顶部共用按钮驱动。
+ */
+@Composable
+internal fun FollowingTab(
+    vm: FollowingViewModel,
+    editMode: Boolean,
+    selected: Set<Int>,
+    onToggleSelected: (Int) -> Unit,
+    navStart: Dp,
+    navBottom: Dp,
+    standalone: Boolean = false,
+) {
+    val context = LocalContext.current
     val items by vm.items.collectAsStateWithLifecycle()
     val loading by vm.loading.collectAsStateWithLifecycle()
     val selectedDay by vm.selectedDay.collectAsStateWithLifecycle()
-    val editMode by vm.editMode.collectAsStateWithLifecycle()
-    val selected by vm.selected.collectAsStateWithLifecycle()
     val episodeTotals by vm.episodeTotals.collectAsStateWithLifecycle()
     val playedPercents by vm.playedPercents.collectAsStateWithLifecycle()
     val today by vm.today.collectAsStateWithLifecycle()
 
     val listState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
-    var deleteDialog by remember { mutableStateOf(false) }
 
     val follows = remember(items) { items.map { it.follow } }
     val visible = remember(items, selectedDay) { FollowListRules.visible(items, selectedDay) }
     val dayLabels = WeekdayRes.map { stringResource(it) }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refresh() }
-    BackHandler(enabled = editMode) { vm.exitEdit() }
     LaunchedEffect(follows) { vm.pruneSelection(follows.map { it.id }.toSet()) }
     LaunchedEffect(selectedDay) { if (visible.isNotEmpty()) listState.scrollToItem(0) }
 
-    AppTopBarScaffold(
-        topBarStartInset = navStart,
-        titleContent = {
-            Text(
-                text = stringResource(R.string.tab_following),
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-        },
-        actions = {
-            AnimatedContent(
-                targetState = editMode,
-                transitionSpec = {
-                    (fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMedium)) +
-                        scaleIn(initialScale = 0.8f, animationSpec = spring(stiffness = Spring.StiffnessMedium)))
-                        .togetherWith(fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMedium)))
-                },
-                label = "followingTopAction",
-            ) { managing ->
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (managing) {
-                        ManageActionIcon(
-                            iconRes = R.drawable.ic_check,
-                            contentDescription = stringResource(R.string.common_done),
-                            onClick = { vm.exitEdit() },
-                        )
-                        ManageActionIcon(
-                            iconRes = R.drawable.ic_delete,
-                            contentDescription = stringResource(R.string.common_delete_selected),
-                            enabled = selected.isNotEmpty(),
-                            onClick = { deleteDialog = true },
-                        )
-                    } else if (items.isNotEmpty()) {
-                        ManageActionIcon(
-                            iconRes = R.drawable.ic_edit,
-                            contentDescription = stringResource(R.string.common_edit),
-                            onClick = { vm.enterEdit() },
-                        )
-                    }
-                }
-            }
-        },
-    ) { topPad, _ ->
+    val body: @Composable (Dp) -> Unit = { topPad ->
         Column(modifier = Modifier.fillMaxSize()) {
             if (items.isNotEmpty()) {
                 WeekdayFilterBar(
@@ -229,7 +202,7 @@ fun FollowingPage(
                                     ),
                                     onClick = {
                                         if (editMode) {
-                                            vm.toggleSelected(follow.id)
+                                            onToggleSelected(follow.id)
                                         } else {
                                             val cid = follow.cid.orEmpty()
                                             when {
@@ -255,7 +228,7 @@ fun FollowingPage(
                                         }
                                     },
                                     onLongClick = {
-                                        if (editMode) vm.toggleSelected(follow.id) else vm.enterEdit(follow.id)
+                                        if (editMode) onToggleSelected(follow.id) else vm.enterEdit(follow.id)
                                     },
                                     onWatchedChange = { vm.setWatched(follow.id, it) },
                                 )
@@ -267,13 +240,68 @@ fun FollowingPage(
         }
     }
 
-    if (deleteDialog) {
-        ConfirmDeleteDialog(
-            title = stringResource(R.string.common_delete_selected),
-            text = stringResource(R.string.following_delete_selected_message, selected.size),
-            onConfirm = { vm.deleteSelected() },
-            onDismiss = { deleteDialog = false },
-        )
+    if (standalone) {
+        val ownEdit by vm.editMode.collectAsStateWithLifecycle()
+        val ownSelected by vm.selected.collectAsStateWithLifecycle()
+        var deleteDialog by remember { mutableStateOf(false) }
+        BackHandler(enabled = ownEdit) { vm.exitEdit() }
+        AppTopBarScaffold(
+            topBarStartInset = navStart,
+            titleContent = {
+                Text(
+                    text = stringResource(R.string.tab_following),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            },
+            actions = {
+                AnimatedContent(
+                    targetState = ownEdit,
+                    transitionSpec = {
+                        (fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMedium)) +
+                            scaleIn(initialScale = 0.8f, animationSpec = spring(stiffness = Spring.StiffnessMedium)))
+                            .togetherWith(fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMedium)))
+                    },
+                    label = "followingTopAction",
+                ) { managing ->
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (managing) {
+                            ManageActionIcon(
+                                iconRes = R.drawable.ic_check,
+                                contentDescription = stringResource(R.string.common_done),
+                                onClick = { vm.exitEdit() },
+                            )
+                            ManageActionIcon(
+                                iconRes = R.drawable.ic_delete,
+                                contentDescription = stringResource(R.string.common_delete_selected),
+                                enabled = ownSelected.isNotEmpty(),
+                                onClick = { deleteDialog = true },
+                            )
+                        } else if (items.isNotEmpty()) {
+                            ManageActionIcon(
+                                iconRes = R.drawable.ic_edit,
+                                contentDescription = stringResource(R.string.common_edit),
+                                onClick = { vm.enterEdit() },
+                            )
+                        }
+                    }
+                }
+            },
+        ) { topPad, _ -> body(topPad) }
+        if (deleteDialog) {
+            ConfirmDeleteDialog(
+                title = stringResource(R.string.common_delete_selected),
+                text = stringResource(R.string.following_delete_selected_message, ownSelected.size),
+                onConfirm = { vm.deleteSelected() },
+                onDismiss = { deleteDialog = false },
+            )
+        }
+    } else {
+        // 嵌入记录页：无自有顶栏，顶部留白由记录页传入的 contentPadding 决定
+        body(0.dp)
     }
 }
 

@@ -14,6 +14,8 @@ interface FollowRepository {
     suspend fun upsert(sourceKey: String?, vodInfo: VodInfo, days: Set<Int>, hour: Int)
 
     suspend fun deleteSelected(ids: List<Int>)
+
+    suspend fun deleteAll()
 }
 
 internal class RoomFollowRepository(
@@ -47,5 +49,9 @@ internal class RoomFollowRepository(
     override suspend fun deleteSelected(ids: List<Int>) {
         if (ids.isEmpty()) return
         follows().deleteSelected(ids)
+    }
+
+    override suspend fun deleteAll() {
+        follows().deleteAll(CurrentSubscription.cid())
     }
 }

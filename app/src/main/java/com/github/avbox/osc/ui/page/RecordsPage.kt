@@ -56,8 +56,10 @@ private enum class RecordsMode {
 private sealed interface RecordsDialog {
     data object ClearHistory : RecordsDialog
     data object ClearCollect : RecordsDialog
+    data object ClearFollowing : RecordsDialog
     data object DeleteSelectedHistory : RecordsDialog
     data object DeleteSelectedCollect : RecordsDialog
+    data object DeleteSelectedFollowing : RecordsDialog
     data class DeleteHistoryItem(val item: VodInfo) : RecordsDialog
     data class DeleteCollectItem(val item: VodCollect) : RecordsDialog
 }
@@ -68,6 +70,7 @@ fun RecordsPage(
 ) {
     val historyVm: HistoryViewModel = viewModel()
     val collectVm: CollectViewModel = viewModel()
+    val followingVm: FollowingViewModel = viewModel()
 
     val navStart = contentPadding.calculateStartPadding(LocalLayoutDirection.current)
     val navBottom = contentPadding.calculateBottomPadding()
@@ -75,29 +78,42 @@ fun RecordsPage(
     val historyItems by historyVm.items.collectAsStateWithLifecycle()
     val historyIncognito by historyVm.incognito.collectAsStateWithLifecycle()
     val collectItems by collectVm.items.collectAsStateWithLifecycle()
+    val followingItems by followingVm.items.collectAsStateWithLifecycle()
 
     var mode by rememberSaveable { mutableStateOf(RecordsMode.History) }
     val historyEdit by historyVm.editMode.collectAsStateWithLifecycle()
     val historySelected by historyVm.selected.collectAsStateWithLifecycle()
     val collectEdit by collectVm.editMode.collectAsStateWithLifecycle()
     val collectSelected by collectVm.selected.collectAsStateWithLifecycle()
+    val followingEdit by followingVm.editMode.collectAsStateWithLifecycle()
+    val followingSelected by followingVm.selected.collectAsStateWithLifecycle()
     var dialog by remember { mutableStateOf<RecordsDialog?>(null) }
 
     val historyListState = rememberLazyGridState()
     val collectListState = rememberLazyGridState()
 
     val isHistory = mode == RecordsMode.History
-    val editing = if (isHistory) historyEdit else collectEdit
-    val canEdit = if (isHistory) {
-        !historyIncognito && historyItems.isNotEmpty()
-    } else {
-        collectItems.isNotEmpty()
+    val isFollowing = mode == RecordsMode.Following
+    val editing = when {
+        isHistory -> historyEdit
+        isFollowing -> followingEdit
+        else -> collectEdit
     }
-    val selectedCount = if (isHistory) historySelected.size else collectSelected.size
+    val canEdit = when {
+        isHistory -> !historyIncognito && historyItems.isNotEmpty()
+        isFollowing -> followingItems.isNotEmpty()
+        else -> collectItems.isNotEmpty()
+    }
+    val selectedCount = when {
+        isHistory -> historySelected.size
+        isFollowing -> followingSelected.size
+        else -> collectSelected.size
+    }
 
     fun exitEdit() {
         historyVm.exitEdit()
         collectVm.exitEdit()
+        followingVm.exitEdit()
     }
 
     BackHandler(enabled = editing) { exitEdit() }
@@ -113,6 +129,10 @@ fun RecordsPage(
 
     LaunchedEffect(collectItems) {
         collectVm.pruneSelection(collectItems.map { it.id }.toSet())
+    }
+
+    LaunchedEffect(followingItems) {
+        followingVm.pruneSelection(followingItems.map { it.follow.id }.toSet())
     }
 
     var historyScrollPending by remember { mutableStateOf(false) }
@@ -167,10 +187,10 @@ fun RecordsPage(
                             contentDescription = stringResource(R.string.common_delete_selected),
                             enabled = selectedCount > 0,
                             onClick = {
-                                dialog = if (isHistory) {
-                                    RecordsDialog.DeleteSelectedHistory
-                                } else {
-                                    RecordsDialog.DeleteSelectedCollect
+                                dialog = when {
+                                    isHistory -> RecordsDialog.DeleteSelectedHistory
+                                    isFollowing -> RecordsDialog.DeleteSelectedFollowing
+                                    else -> RecordsDialog.DeleteSelectedCollect
                                 }
                             },
                         )
@@ -180,22 +200,26 @@ fun RecordsPage(
                                 iconRes = R.drawable.ic_edit,
                                 contentDescription = stringResource(R.string.common_edit),
                                 onClick = {
-                                    if (isHistory) historyVm.enterEdit() else collectVm.enterEdit()
+                                    when {
+                                        isHistory -> historyVm.enterEdit()
+                                        isFollowing -> followingVm.enterEdit()
+                                        else -> collectVm.enterEdit()
+                                    }
                                 },
                             )
                         }
                         ManageActionIcon(
                             iconRes = R.drawable.ic_delete,
-                            contentDescription = if (isHistory) {
-                                stringResource(R.string.history_clear)
-                            } else {
-                                stringResource(R.string.collect_clear)
+                            contentDescription = when {
+                                isHistory -> stringResource(R.string.history_clear)
+                                isFollowing -> stringResource(R.string.following_clear)
+                                else -> stringResource(R.string.collect_clear)
                             },
                             onClick = {
-                                dialog = if (isHistory) {
-                                    RecordsDialog.ClearHistory
-                                } else {
-                                    RecordsDialog.ClearCollect
+                                dialog = when {
+                                    isHistory -> RecordsDialog.ClearHistory
+                                    isFollowing -> RecordsDialog.ClearFollowing
+                                    else -> RecordsDialog.ClearCollect
                                 }
                             },
                         )
@@ -262,11 +286,14 @@ fun RecordsPage(
                         )
                     }
 
-                    RecordsMode.Following -> FollowingPage(
-                        contentPadding = PaddingValues(
-                            start = navStart,
-                            bottom = navBottom,
-                        ),
+                    RecordsMode.Following -> FollowingTab(
+                        vm = followingVm,
+                        editMode = followingEdit,
+                        selected = followingSelected,
+                        onToggleSelected = { followingVm.toggleSelected(it) },
+                        navStart = navStart,
+                        navBottom = navBottom,
+                        standalone = false,
                     )
 
                     RecordsMode.Collect -> ProvideTmdbPosterLookup(collectVm) {
@@ -300,6 +327,23 @@ fun RecordsPage(
             title = stringResource(R.string.collect_clear),
             text = stringResource(R.string.collect_clear_message),
             onConfirm = { collectVm.deleteAll() },
+            onDismiss = { dialog = null },
+        )
+
+        RecordsDialog.ClearFollowing -> ConfirmDeleteDialog(
+            title = stringResource(R.string.following_clear),
+            text = stringResource(R.string.following_clear_message),
+            onConfirm = { followingVm.deleteAll() },
+            onDismiss = { dialog = null },
+        )
+
+        RecordsDialog.DeleteSelectedFollowing -> ConfirmDeleteDialog(
+            title = stringResource(R.string.common_delete_selected),
+            text = stringResource(R.string.following_delete_selected_message, followingSelected.size),
+            onConfirm = {
+                followingVm.deleteSelected()
+                exitEdit()
+            },
             onDismiss = { dialog = null },
         )
 

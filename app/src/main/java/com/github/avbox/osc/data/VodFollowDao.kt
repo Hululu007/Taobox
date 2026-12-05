@@ -19,4 +19,7 @@ interface VodFollowDao {
 
     @Query("delete from vodFollow where `id` in (:ids)")
     suspend fun deleteSelected(ids: List<Int>)
+
+    @Query("delete from vodFollow where `cid`=:cid")
+    suspend fun deleteAll(cid: String)
 }
