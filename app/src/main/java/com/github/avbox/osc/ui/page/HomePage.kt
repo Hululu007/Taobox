@@ -194,12 +194,7 @@ fun HomePage(
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier
-                        .widthIn(
-                            max = minOf(
-                                HomeSourceCapsuleMaxWidth,
-                                maxWidth - HomeTopBarControlSpacing,
-                            ),
-                        )
+                        .width(120.dp)
                         .glassTopBarSurface(ContinuousCapsule, MaterialTheme.colorScheme.cardContainer, showShadow = false)
                         .heightIn(min = 40.dp)
                         .clickable {

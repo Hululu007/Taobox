@@ -100,6 +100,8 @@ class DetailViewModel : ViewModel(), TmdbPosterCache {
     private val _playMode = MutableStateFlow(DetailPlayMode.Detail)
     val playMode = _playMode.asStateFlow()
     private var fullscreenOrigin = DetailPlayMode.Detail
+    /** 供 Activity 判断全屏来源是否内嵌（返回时内嵌来源继续播不停播） */
+    fun fullscreenOriginIsInline(): Boolean = fullscreenOrigin == DetailPlayMode.Inline
     // A2：内嵌态只在第一次横屏时自动升全屏，之后手机横放不再自动切（防操作乱跳）
     private var hasAutoPromoted = false
     private val _rotating = MutableStateFlow(false)

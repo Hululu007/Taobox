@@ -119,7 +119,9 @@ class DetailActivity : BaseActivity(), PageHost {
                 if (vm.exitingFullscreen.value) return
                 if (vm.fullScreen.value) {
                     if (container != null && container.onBackPressed()) return
-                    if (DetailPlaybackPolicy.plan(DetailPlaybackEntry.ExitFullscreen).stopPlayback) {
+                    // 内嵌来源的全屏：返回时回内嵌继续播，不停播；海报来源才停播
+                    val fromInline = vm.fullscreenOriginIsInline()
+                    if (!fromInline && DetailPlaybackPolicy.plan(DetailPlaybackEntry.ExitFullscreen).stopPlayback) {
                         container?.stopForExitFullscreen()
                     }
                     vm.onFullScreenToggleRequested(false, playbackFacts())
