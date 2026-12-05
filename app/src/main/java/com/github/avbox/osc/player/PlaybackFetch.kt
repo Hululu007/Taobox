@@ -73,7 +73,7 @@ class PlaybackFetch(private val controller: PlaybackController) {
                 if (!prepareOnly) controller.publishQuality(info)
                 controller.setWebPlayUrl(null)
                 controller.setProgressKey(info.optString("proKey", null))
-                val parse = info.optString("parse", "1") == "1"
+                val parse = info.optString("parse", "0") == "1"
                 val jx = info.optString("jx", "0") == "1"
                 controller.setPlaySubtitle(info.optString("subt", ""))
                 controller.setPlayLyric(info.optString("lyric", ""))
