@@ -46,4 +46,7 @@ interface VodControlListener {
     fun onM3u8ProxyUrl(proxyUrl: String, sourceUrl: String)
 
     fun clickCast()
+
+    /** A2：内嵌播放器右下角扩大按钮请求进全屏 */
+    fun requestFullscreen() = Unit
 }

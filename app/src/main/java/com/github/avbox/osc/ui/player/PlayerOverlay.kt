@@ -4,11 +4,14 @@ import android.content.res.Configuration
 import android.content.res.Resources
 import android.util.TypedValue
 import androidx.annotation.DimenRes
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -94,6 +97,23 @@ fun PlayerOverlay(
         }
         PlayerNetSpeedCenter(state)
         PlayerSideButtons(state, actions, iconBox)
+        // A2：内嵌模式右下角扩大按钮（上游 player_ic_fullscreen），点击进全屏
+        if (state.inlineMode) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = playerEdgePadding(), bottom = 5.dp)
+                    .size(TopBarActionSize)
+                    .playerPressEffect(onTap = actions::onFullscreenClicked),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.player_ic_fullscreen),
+                    contentDescription = stringResource(R.string.player_fullscreen),
+                    modifier = Modifier.size(TopBarActionIconSize),
+                )
+            }
+        }
         PlayerFadeVisibility(
             visible = state.infoOsdVisible,
             enterMs = PLAYER_OSD_IN_MS,

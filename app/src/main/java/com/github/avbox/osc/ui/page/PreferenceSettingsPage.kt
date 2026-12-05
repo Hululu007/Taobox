@@ -305,19 +305,19 @@ fun PreferenceSettingsScreen(onNavigateBack: () -> Unit) {
                     )
                 }
                 SettingsCard(SettingsCardPosition.MIDDLE) {
-                    SettingsSwitchRow(
+                    // A2：详情页播放方式（上游下拉菜单样式：直接全屏/留在小窗）
+                    val detailPlayFullLabel = stringResource(R.string.settings_detail_play_fullscreen)
+                    val detailPlayInlineLabel = stringResource(R.string.settings_detail_play_inline)
+                    SettingsOptionMenuRow(
                         title = stringResource(R.string.settings_detail_play),
-                        leadingIconRes = R.drawable.ic_pref_pip,
-                        subtitle = if (detailPlayFull) {
-                            stringResource(R.string.settings_detail_play_fullscreen)
-                        } else {
-                            stringResource(R.string.settings_detail_play_inline)
-                        },
-                        checked = detailPlayFull,
-                        onCheckedChange = { v ->
-                            detailPlayFull = v
-                            com.github.avbox.osc.util.KV.put(com.github.avbox.osc.util.KVKeys.DETAIL_PLAY_FULLSCREEN, v)
-                            com.github.avbox.osc.util.DiagLog.i("SET", "detailPlayFull=$v")
+                        leadingIconRes = R.drawable.ic_pref_detail_play,
+                        valueText = if (detailPlayFull) detailPlayFullLabel else detailPlayInlineLabel,
+                        options = listOf(detailPlayFullLabel, detailPlayInlineLabel),
+                        selectedIndex = if (detailPlayFull) 0 else 1,
+                        onSelect = { index ->
+                            detailPlayFull = index == 0
+                            com.github.avbox.osc.util.KV.put(com.github.avbox.osc.util.KVKeys.DETAIL_PLAY_FULLSCREEN, index == 0)
+                            com.github.avbox.osc.util.DiagLog.i("SET", "detailPlayFull=${index == 0}")
                         },
                     )
                 }

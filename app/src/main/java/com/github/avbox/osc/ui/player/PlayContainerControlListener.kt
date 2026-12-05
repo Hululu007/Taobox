@@ -131,4 +131,8 @@ class PlayContainerControlListener(private val container: PlayContainer) : VodCo
     override fun clickCast() {
         container.showCastDialog()
     }
+
+    override fun requestFullscreen() {
+        container.fullscreenListener?.invoke()
+    }
 }

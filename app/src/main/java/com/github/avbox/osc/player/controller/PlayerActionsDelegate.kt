@@ -237,6 +237,15 @@ internal class PlayerActionsDelegate(private val host: VideoPlayerController) : 
         hideBottom()
     }
 
+    override fun onFullscreenClicked() {
+        host.listener?.requestFullscreen()
+        if (host.state.controlsVisible) {
+            hideBottom()
+        } else {
+            host.state.updateLockState(com.github.avbox.osc.player.state.LockVisibility.HIDDEN)
+        }
+    }
+
     override fun onRotateClicked() {
         com.github.avbox.osc.util.DiagLog.i("GEST", "onRotateClicked locked=${host.state.locked} previewMode=${host.state.previewMode} orientation=${host.resources.configuration.orientation}")
         if (host.state.locked) return

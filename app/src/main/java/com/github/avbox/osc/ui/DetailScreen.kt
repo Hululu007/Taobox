@@ -388,8 +388,6 @@ fun DetailScreen(activity: DetailActivity, vm: DetailViewModel) {
 
             val playerContainer = container
             if (playerContainer != null) {
-                // 视频在屏抑制弹层背景模糊（防 SurfaceView Z-order 冲突，B15）
-                com.github.avbox.osc.ui.components.SuppressOverlayBlurWhileVisible(true)
                 if (inlineActive) {
                     Box(
                         modifier = Modifier

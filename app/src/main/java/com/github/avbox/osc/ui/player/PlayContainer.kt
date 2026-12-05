@@ -82,6 +82,9 @@ class PlayContainer(activity: Activity) : FrameLayout(activity), CustomAdapt, Pl
 
     var qualitySelectedListener: OnQualitySelectedListener? = null
 
+    /** A2：内嵌扩大按钮 → 进全屏回调（DetailActivity 接线到 vm） */
+    var fullscreenListener: (() -> Unit)? = null
+
     var videoSizeReadyListener: ((Boolean) -> Unit)? = null
 
     var touchBlocked = false

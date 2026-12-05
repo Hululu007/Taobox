@@ -174,6 +174,10 @@ class DetailActivity : BaseActivity(), PageHost {
                 it.pageHostRef = this
                 it.setPreviewMode(true)
                 it.qualitySelectedListener = PlayContainer.OnQualitySelectedListener { position -> vm.onQualitySelectionAccepted(position) }
+                // A2：内嵌扩大按钮 → 进全屏（记录来源 Inline，退出回内嵌）
+                it.fullscreenListener = {
+                    vm.onFullScreenToggleRequested(true, playbackFacts())
+                }
             }
         }
         return requireNotNull(playContainer) { "play container not created" }
@@ -368,10 +372,8 @@ class DetailActivity : BaseActivity(), PageHost {
     fun applyFullscreen(full: Boolean) {
         if (appliedFullscreen == full) return
         appliedFullscreen = full
-        // 全屏时跟随手机方向：竖着就是竖屏，横着自动转横屏。
-        // A2：Inline 内嵌态也允许传感器旋转（横屏触发自动升全屏），不锁竖屏。
-        val inline = vm.playMode.value == com.github.avbox.osc.ui.DetailPlayMode.Inline
-        requestedOrientation = if (full || inline) {
+        // 全屏时跟随手机方向：竖着就是竖屏，横着自动转横屏
+        requestedOrientation = if (full) {
             ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
         } else {
             orientationPolicyValue()
@@ -443,24 +445,13 @@ class DetailActivity : BaseActivity(), PageHost {
         applyPreviewModeForCurrentState()
         // Inline↔Detail 切换时 full 不变，applyFullscreen 会早退，这里单独刷方向
         if (!vm.fullScreen.value) {
-            val inline = vm.playMode.value == com.github.avbox.osc.ui.DetailPlayMode.Inline
-            requestedOrientation = if (inline) {
-                ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
-            } else {
-                orientationPolicyValue()
-            }
+            requestedOrientation = orientationPolicyValue()
         }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         settleRotationAfterExit()
-        // A2：内嵌小窗起播时手机横屏 → 自动升全屏横屏观看
-        if (newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE &&
-            vm.playMode.value == com.github.avbox.osc.ui.DetailPlayMode.Inline
-        ) {
-            vm.promoteInlineToFullscreen()
-        }
         // 方向变化后无论来源（传感器/按钮），都按真实全屏状态刷新 previewMode，
         // 避免按钮切屏路径手势失效（vm.rotating 只覆盖传感器路径）。
         // setPreviewMode 已幂等：PiP 进出反复回调时值没变就是 no-op，不会重建 surface。

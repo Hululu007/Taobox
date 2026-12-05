@@ -154,6 +154,7 @@
     <string name="player_menu_params">播放参数</string>
     <string name="player_menu_more">更多</string>
     <string name="player_menu_parse">解析</string>
+    <string name="player_fullscreen">全屏</string>
 
     <string name="player_params_speed">调整倍速</string>
     <string name="player_params_time">片头片尾</string>
@@ -505,7 +506,7 @@
     <string name="settings_danmu_switch">弹幕开关</string>
     <string name="settings_detail_play">详情页播放</string>
     <string name="settings_detail_play_fullscreen">点播放直接全屏</string>
-    <string name="settings_detail_play_inline">点播放内嵌小窗，横屏自动全屏</string>
+    <string name="settings_detail_play_inline">留在小窗</string>
     <string name="settings_danmu_api">弹幕 API</string>
     <string name="settings_long_press_speed">长按倍速</string>
     <string name="settings_buffer_time">缓冲时间</string>

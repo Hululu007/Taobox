@@ -218,8 +218,6 @@ private fun PlayerActionRow(
     actions: PlayerActions,
     modifier: Modifier = Modifier,
 ) {
-    val actionBox = playerDim(R.dimen.vs_70)
-    val actionIcon = playerDim(R.dimen.vs_50)
     Row(
         modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -229,19 +227,25 @@ private fun PlayerActionRow(
             horizontalArrangement = Arrangement.spacedBy(playerDim(R.dimen.vs_12)),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TransportButton(
-                iconRes = R.drawable.player_ic_menu_episodes,
-                contentDescription = stringResource(R.string.detail_episodes),
-                box = actionBox,
-                iconSize = actionIcon,
-                onClick = actions::onEpisodeClicked,
+            PlayerMenuButton(
+                text = stringResource(R.string.player_time_start),
+                onClick = actions::onTimeStartClicked,
+                textSizeId = R.dimen.ts_20,
             )
-            TransportButton(
-                iconRes = R.drawable.player_ic_params,
-                contentDescription = stringResource(R.string.player_menu_more),
-                box = actionBox,
-                iconSize = actionIcon,
+            PlayerMenuButton(
+                text = stringResource(R.string.player_time_end),
+                onClick = actions::onTimeEndClicked,
+                textSizeId = R.dimen.ts_20,
+            )
+            PlayerMenuButton(
+                text = stringResource(R.string.detail_episodes),
+                onClick = actions::onEpisodeClicked,
+                textSizeId = R.dimen.ts_20,
+            )
+            PlayerMenuButton(
+                text = stringResource(R.string.player_menu_more),
                 onClick = actions::onParamsClicked,
+                textSizeId = R.dimen.ts_20,
             )
         }
     }
@@ -264,7 +268,7 @@ private fun PlayerTransportRow(
     BoxWithConstraints(modifier) {
         val box = minOf(preferred, (maxWidth - gap * (TRANSPORT_COUNT - 1)) / TRANSPORT_COUNT)
             .coerceAtLeast(1.dp)
-        val sideIcon = box * TRANSPORT_SIDE_RATIO
+        val sideIcon = minOf(playerDim(R.dimen.vs_40), box)
         val playing = state.playbackActive
         Row(
             horizontalArrangement = Arrangement.spacedBy(gap),
@@ -277,31 +281,16 @@ private fun PlayerTransportRow(
                 iconSize = sideIcon,
                 onClick = { actions.onSeekRelative(-SEEK_STEP_MS) },
             )
-            Box(
-                Modifier.size(box),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    Modifier
-                        .size(box * 0.86f)
-                        .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(50)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Image(
-                        painter = painterResource(
-                            if (playing) R.drawable.player_ic_pause else R.drawable.player_ic_play
-                        ),
-                        contentDescription = stringResource(
-                            if (playing) R.string.common_pause else R.string.common_play
-                        ),
-                        colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onPrimary),
-                        modifier = Modifier
-                            .size(box * 0.5f)
-                            .testTag(TRANSPORT_PLAY_PAUSE_TAG)
-                            .playerPressEffect(onTap = actions::onPlayPauseClicked),
-                    )
-                }
-            }
+            TransportButton(
+                iconRes = if (playing) R.drawable.player_ic_pause else R.drawable.player_ic_play,
+                contentDescription = stringResource(
+                    if (playing) R.string.common_pause else R.string.common_play
+                ),
+                box = box,
+                iconSize = sideIcon,
+                testTag = TRANSPORT_PLAY_PAUSE_TAG,
+                onClick = actions::onPlayPauseClicked,
+            )
             TransportButton(
                 iconRes = R.drawable.player_ic_forward_10,
                 contentDescription = stringResource(R.string.player_seek_forward),

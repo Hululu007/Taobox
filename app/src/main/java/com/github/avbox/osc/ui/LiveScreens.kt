@@ -222,8 +222,6 @@ private fun PlayerArea(state: LivePlayUiState, actions: LivePlayActions, modifie
     val videoView = actions.player.videoView()
     Box(modifier = modifier.background(Color.Black)) {
         if (videoView != null) {
-            // 视频在屏抑制弹层背景模糊（防 SurfaceView Z-order 冲突，B15）
-            com.github.avbox.osc.ui.components.SuppressOverlayBlurWhileVisible(true)
             AndroidView(
                 factory = { videoView },
                 modifier = Modifier.fillMaxSize(),

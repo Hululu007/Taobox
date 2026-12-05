@@ -645,6 +645,8 @@ interface PlayerActions {
     fun onDanmuSearchClicked()
     fun onDanmuSearchLongClicked()
     fun onRotateClicked()
+    /** A2：内嵌播放器扩大按钮（默认空实现，Delegate override） */
+    fun onFullscreenClicked() = Unit
     fun onParamsClicked()
     fun onInfoOsdClicked()
     fun onBackClicked()
