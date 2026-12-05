@@ -228,13 +228,25 @@ private fun PlayerActionRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             PlayerMenuButton(
-                text = stringResource(R.string.player_time_start),
+                text = if (state.timeStartText.isNotEmpty()) {
+                    stringResource(R.string.player_time_start) + " " + state.timeStartText
+                } else {
+                    stringResource(R.string.player_time_start)
+                },
                 onClick = actions::onTimeStartClicked,
+                onLongClick = actions::onTimeStartLongClicked,
+                textColor = if (state.timeStartText.isNotEmpty()) Color(0xFF02F8E1) else Color.White,
                 textSizeId = R.dimen.ts_20,
             )
             PlayerMenuButton(
-                text = stringResource(R.string.player_time_end),
+                text = if (state.timeEndText.isNotEmpty()) {
+                    stringResource(R.string.player_time_end) + " " + state.timeEndText
+                } else {
+                    stringResource(R.string.player_time_end)
+                },
                 onClick = actions::onTimeEndClicked,
+                onLongClick = actions::onTimeEndLongClicked,
+                textColor = if (state.timeEndText.isNotEmpty()) Color(0xFF02F8E1) else Color.White,
                 textSizeId = R.dimen.ts_20,
             )
             PlayerMenuButton(

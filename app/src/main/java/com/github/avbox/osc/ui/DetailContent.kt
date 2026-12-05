@@ -126,7 +126,7 @@ internal fun DetailContent(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = inlineTopInset, bottom = 32.dp),
+        contentPadding = PaddingValues(bottom = 32.dp),
     ) {
         item(key = "hero") {
             // morph：头部高度随 progress 从大 hero 收缩到内嵌紧凑头，

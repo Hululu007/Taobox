@@ -434,12 +434,17 @@ fun DetailScreen(activity: DetailActivity, vm: DetailViewModel) {
             val playerContainer = container
             if (playerContainer != null) {
                 if (inlineActive) {
-                    // 内嵌播放器顶到屏幕最上（视频延伸状态栏下，上游一致）
+                    // 内嵌播放器顶到屏幕最上，随 morph 从上方滑入（与海报飞行/头部收缩联动）
+                    val inlineInsetPx = with(LocalDensity.current) { (inlinePlayerHeight + statusTop).toPx() }
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .fillMaxWidth()
                             .height(inlinePlayerHeight + statusTop)
+                            .offset {
+                                val slide = com.github.avbox.osc.ui.inlineSettleProgress(morph.value)
+                                IntOffset(0, -(inlineInsetPx * (1f - slide)).roundToInt())
+                            }
                             .background(Color.Black),
                     ) {
                         com.github.avbox.osc.ui.components.RegisterOverlayBlurSuppression()
