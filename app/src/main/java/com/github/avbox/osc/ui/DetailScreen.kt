@@ -329,7 +329,9 @@ fun DetailScreen(activity: DetailActivity, vm: DetailViewModel) {
             // A2：Inline 内嵌模式——播放器固定顶部（状态栏下，屏宽 16:9 高），
             // 内容区下移避开；全屏/Detail 态播放器仍走整屏偏移。
             val inlineActive = playModeForEffect == com.github.avbox.osc.ui.DetailPlayMode.Inline && !fullBox
-            val statusTop = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding()
+            val statusTop = with(androidx.compose.ui.platform.LocalDensity.current) {
+                WindowInsets.statusBarsIgnoringVisibility.getTop(this).toDp()
+            }
             val inlinePlayerHeight = minOf(configuration.screenWidthDp, configuration.screenHeightDp).dp * 9f / 16f
 
             Box(
@@ -369,7 +371,7 @@ fun DetailScreen(activity: DetailActivity, vm: DetailViewModel) {
                                     listState = listState,
                                     onPosterPic = { backdropPic = it },
                                     onSeed = { argb -> if (argb != null) backdropSeed = argb },
-                                    inlineTopInset = if (inlineActive) statusTop + inlinePlayerHeight else 0.dp,
+                                    inlineTopInset = if (inlineActive) (statusTop + inlinePlayerHeight) else androidx.compose.ui.unit.Dp(0f),
                                 )
                             }
                         }
