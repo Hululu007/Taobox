@@ -556,9 +556,14 @@ private fun DetailMorphPoster(
             }
             .graphicsLayer {
                 val p = progress().coerceIn(0f, 1f)
-                // 飞行海报在运动区间全程不透明（进入/退出都是），只在两端与真实海报交接，
-                // 避免中途渐变与 hero/小海报重叠产生虚影
-                alpha = if (p >= com.github.avbox.osc.ui.DetailInlineSettleProgress) 0f else 1f
+                // 飞行海报只在 hero 尚未淡入的区间显示（p>=0.5），p<0.5 交给 hero 渐显，
+                // 两者不重叠避免虚影；进入时 p 从0→1 在 p<0.5 区间飞行海报渐显接替 hero
+                alpha = when {
+                    p >= com.github.avbox.osc.ui.DetailInlineSettleProgress -> 0f
+                    p >= com.github.avbox.osc.ui.DetailHeroFadeOutProgress -> 1f
+                    entering -> (p / com.github.avbox.osc.ui.DetailHeroFadeOutProgress).coerceIn(0f, 1f)
+                    else -> 0f
+                }
                 clip = true
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp * com.github.avbox.osc.ui.inlineSettleProgress(p))
                 compositingStrategy = if (p < com.github.avbox.osc.ui.DetailHeroFadeOutProgress) {
