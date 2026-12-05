@@ -75,7 +75,14 @@ internal class RoomHistoryRepository(
 
     override fun observeVodRecords(cid: String?, limit: Int): Flow<List<VodInfo>> =
         records().observeAll(cid).map { recordList ->
-            recordList.take(limit).mapNotNull { parseRecord(it) }
+            val parsed = recordList.mapNotNull { parseRecord(it) }
+            // 历史合并开启：显示层按剧名去重（保留最新），即时生效不依赖 sweep 删库
+            val merged = if (HistoryMerge.isEnabled()) {
+                HistoryMerge.dedupe(parsed) { it.name }.first
+            } else {
+                parsed
+            }
+            merged.take(limit)
         }
 
     private fun parseRecord(record: VodRecord): VodInfo? {
