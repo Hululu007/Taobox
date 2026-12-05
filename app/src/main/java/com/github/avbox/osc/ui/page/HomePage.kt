@@ -194,23 +194,27 @@ fun HomePage(
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier
-                        .width(120.dp)
+                        .widthIn(
+                            max = minOf(
+                                HomeSourceCapsuleMaxWidth,
+                                maxWidth - HomeTopBarControlSpacing,
+                            ),
+                        )
                         .glassTopBarSurface(ContinuousCapsule, MaterialTheme.colorScheme.cardContainer, showShadow = false)
-                        .heightIn(min = 40.dp)
+                        .height(40.dp)
                         .clickable {
                             vm.refreshSubscribes()
                             showSourceSheet = true
                         }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // 胶囊高 40dp，内容区去掉上下 8dp 内边距=24dp，
-                    // 但图片本身含透明边距，等比放大到 40dp 占满胶囊高度
+                    // 胶囊高 40dp 与右侧一致，图标 28dp 留上下边距，源名正常显示
                     Image(
                         painter = painterResource(R.drawable.ic_ai_assistant),
                         contentDescription = null,
                         contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-                        modifier = Modifier.size(40.dp),
+                        modifier = Modifier.size(28.dp),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
