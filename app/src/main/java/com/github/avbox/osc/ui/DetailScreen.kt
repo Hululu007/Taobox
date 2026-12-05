@@ -52,6 +52,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import coil3.request.transitionFactory
 import kotlin.math.roundToInt
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -549,9 +550,14 @@ private fun DetailMorphPoster(
     entering: Boolean,
 ) {
     val context = coil3.compose.LocalPlatformContext.current
-    val heroRequest = remember(context, imageUrl) {
+    val density = LocalDensity.current
+    val sourceWidthPx = with(density) { source.w.roundToPx() }
+    val sourceHeightPx = with(density) { source.h.roundToPx() }
+    val heroRequest = remember(context, imageUrl, sourceWidthPx, sourceHeightPx) {
         coil3.request.ImageRequest.Builder(context)
             .data(imageUrl)
+            .size(sourceWidthPx, sourceHeightPx)
+            .transitionFactory(coil3.transition.Transition.Factory.NONE)
             .build()
     }
 
