@@ -54,12 +54,13 @@ class DanmakuApi {
         }
 
         private val TAG = DanmakuApi::class.java.simpleName
-        // 旧的 danmaku-api.vercel.app 已失效（DNS 污染+服务挂），默认改弹弹play 官方 API。
-        // 官方 API 需要 AppId/AppSecret 签名（设置里有），签名算法见 signedCall。
-        private const val BUILTIN_API = "https://api.dandanplay.net"
+        // 默认走免签名公共弹幕 API（上游同款），开箱即用无需配置。
+        // 弹弹play 官方 API 需 AppId/AppSecret 签名，仅在用户填了两项后作为候选。
+        private const val BUILTIN_API = "https://logvardanmu.konfan.cn/87654321"
+        private const val DDP_API = "https://api.dandanplay.net"
 
         private val BUILTIN_CANDIDATES = arrayOf(
-            "https://api.dandanplay.net",
+            "https://logvardanmu.konfan.cn/87654321",
         )
         private val BUILTIN_TIMEOUT = TimeUnit.SECONDS.toMillis(20)
         private val BUILTIN_LIST_TIMEOUT = TimeUnit.SECONDS.toMillis(35)
@@ -396,9 +397,9 @@ class DanmakuApi {
             val secret = DanmuSettingsState.appSecret.trim()
             val isDdp = url.contains("dandanplay.net", ignoreCase = true)
             val builder = okhttp3.Request.Builder().url(url).tag(TAG)
+            builder.header("User-Agent", "AVBox/2.0.0")
             if (body != null) builder.post(body)
             if (isDdp) {
-                builder.header("User-Agent", "AVBox/2.0.0")
                 if (appId.isNotEmpty() && secret.isNotEmpty()) {
                     val ts = (System.currentTimeMillis() / 1000L).toString()
                     val path = runCatching { java.net.URI(url).path ?: "" }.getOrDefault("")
@@ -424,7 +425,12 @@ class DanmakuApi {
         }
 
         private fun getApiUrl(): String {
-            if (isUseDefault()) return BUILTIN_API
+            if (isUseDefault()) {
+                // 弹弹play 需填 AppId+AppSecret 才生效；没填则走免签名公共 API（其他 API 不填也能用）
+                val appId = DanmuSettingsState.appId.trim()
+                val secret = DanmuSettingsState.appSecret.trim()
+                return if (appId.isNotEmpty() && secret.isNotEmpty()) DDP_API else BUILTIN_API
+            }
             val custom = KV.get(KVKeys.DANMU_API, "")
             if (!TextUtils.isEmpty(custom)) return custom.trim { it <= ' ' }
             val config = ApiConfig.get().getDanmaku().trim { it <= ' ' }
