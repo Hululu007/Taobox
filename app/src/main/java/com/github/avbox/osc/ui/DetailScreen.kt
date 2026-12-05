@@ -177,15 +177,31 @@ fun DetailScreen(activity: DetailActivity, vm: DetailViewModel) {
         com.github.avbox.osc.util.DiagLog.i("PLAY", "playMode=$playModeForEffect")
     }
 
-    // morph 飞行海报动画进度：0=大hero态，1=内嵌态
+    // morph 飞行海报动画进度：0=大hero态，1=内嵌态（上游驱动：进入slow/退出default/全屏fast）
     val morph = remember { androidx.compose.animation.core.Animatable(if (playModeForEffect == com.github.avbox.osc.ui.DetailPlayMode.Inline) 1f else 0f) }
     val morphProgress: () -> Float = remember(morph) { { morph.value.coerceIn(0f, 1f) } }
-    val morphSpatialSpec = com.github.avbox.osc.ui.components.motionSlowSpatialSpec<Float>()
+    val morphSlowSpec = com.github.avbox.osc.ui.components.motionSlowSpatialSpec<Float>()
+    val morphDefaultSpec = com.github.avbox.osc.ui.components.motionSpatialSpec<Float>()
+    val morphFastSpec = com.github.avbox.osc.ui.components.motionFastSpatialSpec<Float>()
+    var lastPlayMode by remember { mutableStateOf(playModeForEffect) }
     LaunchedEffect(playModeForEffect) {
-        when (playModeForEffect) {
-            com.github.avbox.osc.ui.DetailPlayMode.Inline -> morph.animateTo(1f, morphSpatialSpec)
-            com.github.avbox.osc.ui.DetailPlayMode.Detail -> morph.animateTo(0f, morphSpatialSpec)
-            else -> {}
+        val from = lastPlayMode
+        lastPlayMode = playModeForEffect
+        val atTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+        val animate = atTop && !flatHero
+        when {
+            playModeForEffect == com.github.avbox.osc.ui.DetailPlayMode.Inline && morph.value < 1f -> {
+                if (from == com.github.avbox.osc.ui.DetailPlayMode.Detail && !atTop) listState.scrollToItem(0)
+                if (animate) morph.animateTo(1f, morphSlowSpec) else morph.snapTo(1f)
+            }
+            playModeForEffect == com.github.avbox.osc.ui.DetailPlayMode.Detail && morph.value > 0f -> {
+                if (from == com.github.avbox.osc.ui.DetailPlayMode.Inline && !atTop) listState.scrollToItem(0)
+                if (animate) morph.animateTo(0f, morphDefaultSpec) else morph.snapTo(0f)
+            }
+            playModeForEffect == com.github.avbox.osc.ui.DetailPlayMode.Fullscreen -> {
+                val target = if (from == com.github.avbox.osc.ui.DetailPlayMode.Inline) 1f else 0f
+                if (morph.value != target) morph.animateTo(target, morphFastSpec)
+            }
         }
     }
     // A2：Inline 内嵌模式——播放器顶到屏幕最上，内容区下移避开
@@ -556,13 +572,11 @@ private fun DetailMorphPoster(
             }
             .graphicsLayer {
                 val p = progress().coerceIn(0f, 1f)
-                // 飞行海报只在 hero 尚未淡入的区间显示（p>=0.5），p<0.5 交给 hero 渐显，
-                // 两者不重叠避免虚影；进入时 p 从0→1 在 p<0.5 区间飞行海报渐显接替 hero
+                // 上游原逻辑：进入(entering)全程不透明；退出时 p/0.12 快速淡出交接给 hero
                 alpha = when {
                     p >= com.github.avbox.osc.ui.DetailInlineSettleProgress -> 0f
-                    p >= com.github.avbox.osc.ui.DetailHeroFadeOutProgress -> 1f
-                    entering -> (p / com.github.avbox.osc.ui.DetailHeroFadeOutProgress).coerceIn(0f, 1f)
-                    else -> 0f
+                    entering -> 1f
+                    else -> (p / com.github.avbox.osc.ui.DetailHeroImageRetireProgress).coerceIn(0f, 1f)
                 }
                 clip = true
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp * com.github.avbox.osc.ui.inlineSettleProgress(p))
