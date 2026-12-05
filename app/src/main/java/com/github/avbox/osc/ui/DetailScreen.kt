@@ -39,6 +39,10 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -170,6 +174,50 @@ fun DetailScreen(activity: DetailActivity, vm: DetailViewModel) {
     LaunchedEffect(playModeForEffect) {
         activity.applyPreviewModeForCurrentStatePublic()
         com.github.avbox.osc.util.DiagLog.i("PLAY", "playMode=$playModeForEffect")
+    }
+
+    // morph 飞行海报动画进度：0=大hero态，1=内嵌态
+    val morph = remember { androidx.compose.animation.core.Animatable(if (playModeForEffect == com.github.avbox.osc.ui.DetailPlayMode.Inline) 1f else 0f) }
+    val morphProgress: () -> Float = remember(morph) { { morph.value.coerceIn(0f, 1f) } }
+    val morphSpatialSpec = com.github.avbox.osc.ui.components.motionSlowSpatialSpec<Float>()
+    LaunchedEffect(playModeForEffect) {
+        when (playModeForEffect) {
+            com.github.avbox.osc.ui.DetailPlayMode.Inline -> morph.animateTo(1f, morphSpatialSpec)
+            com.github.avbox.osc.ui.DetailPlayMode.Detail -> morph.animateTo(0f, morphSpatialSpec)
+            else -> {}
+        }
+    }
+    // A2：Inline 内嵌模式——播放器顶到屏幕最上，内容区下移避开
+    val inlineActive = playModeForEffect == com.github.avbox.osc.ui.DetailPlayMode.Inline && !fullBox
+    val statusTop = with(androidx.compose.ui.platform.LocalDensity.current) {
+        WindowInsets.statusBarsIgnoringVisibility.getTop(this).toDp()
+    }
+    val inlinePlayerHeight = minOf(configuration.screenWidthDp, configuration.screenHeightDp).dp * 9f / 16f
+
+    // 飞行海报起点（大 hero 图区）与终点（内嵌小海报）
+    val morphSourceRect = androidx.compose.ui.unit.DpRect(
+        left = 0f, top = 0f,
+        width = configuration.screenWidthDp.toFloat(),
+        height = detailHeroImageHeight(configuration.screenHeightDp).value,
+    )
+    val morphTargetTop = with(LocalDensity.current) {
+        ((statusTop + inlinePlayerHeight).roundToPx() + DetailInlineHeaderVerticalPadding.roundToPx()).toDp().value
+    }
+    val morphTargetRect = androidx.compose.ui.unit.DpRect(
+        left = DetailInlineHeaderHorizontalPadding.value,
+        top = morphTargetTop,
+        width = DetailInlinePosterWidth.value,
+        height = DetailInlinePosterHeight.value,
+    )
+    val morphImage = backdropSource
+    val morphVisible by remember(playModeForEffect, morphImage) {
+        androidx.compose.runtime.derivedStateOf {
+            morphImage.isNotEmpty() && when (playModeForEffect) {
+                com.github.avbox.osc.ui.DetailPlayMode.Inline -> true
+                com.github.avbox.osc.ui.DetailPlayMode.Detail -> morph.value > 0f
+                else -> false
+            }
+        }
     }
 
     LaunchedEffect(vm) {
@@ -327,13 +375,6 @@ fun DetailScreen(activity: DetailActivity, vm: DetailViewModel) {
                 )
             }
 
-            // A2：Inline 内嵌模式——播放器固定顶部（状态栏下，屏宽 16:9 高），
-            // 内容区下移避开；全屏/Detail 态播放器仍走整屏偏移。
-            val inlineActive = playModeForEffect == com.github.avbox.osc.ui.DetailPlayMode.Inline && !fullBox
-            val statusTop = with(androidx.compose.ui.platform.LocalDensity.current) {
-                WindowInsets.statusBarsIgnoringVisibility.getTop(this).toDp()
-            }
-            val inlinePlayerHeight = minOf(configuration.screenWidthDp, configuration.screenHeightDp).dp * 9f / 16f
 
             Box(
                 modifier = Modifier
@@ -365,7 +406,11 @@ fun DetailScreen(activity: DetailActivity, vm: DetailViewModel) {
                         }
 
                         is DetailViewModel.PageState.Ready -> {
-                            CompositionLocalProvider(LocalTopBarGlassBackdrop provides pageBackdrop) {
+                            CompositionLocalProvider(
+                                LocalTopBarGlassBackdrop provides pageBackdrop,
+                                com.github.avbox.osc.ui.LocalDetailPlayProgress provides morphProgress,
+                                com.github.avbox.osc.ui.LocalDetailHeroImage provides backdropSource,
+                            ) {
                                 DetailContent(
                                     activity = activity,
                                     vm = vm,
@@ -389,12 +434,12 @@ fun DetailScreen(activity: DetailActivity, vm: DetailViewModel) {
             val playerContainer = container
             if (playerContainer != null) {
                 if (inlineActive) {
+                    // 内嵌播放器顶到屏幕最上（视频延伸状态栏下，上游一致）
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .fillMaxWidth()
-                            .padding(top = statusTop)
-                            .height(inlinePlayerHeight)
+                            .height(inlinePlayerHeight + statusTop)
                             .background(Color.Black),
                     ) {
                         AndroidView(
@@ -419,6 +464,17 @@ fun DetailScreen(activity: DetailActivity, vm: DetailViewModel) {
             }
 
             container?.uiState()?.let { PlayerCastOverlay(it) }
+
+            // morph 飞行海报叠加层
+            if (morphVisible) {
+                DetailMorphPoster(
+                    progress = morphProgress,
+                    source = morphSourceRect,
+                    target = morphTargetRect,
+                    imageUrl = morphImage,
+                    entering = playModeForEffect == com.github.avbox.osc.ui.DetailPlayMode.Inline,
+                )
+            }
 
             if (inTransition) {
                 Box(
@@ -459,3 +515,80 @@ private fun FlatScrollScrim(progress: () -> Float) {
             ),
     )
 }
+/** morph 飞行海报：从大 hero 位置连续飞到内嵌小海报位置（上游 DetailMorphPoster） */
+@Composable
+private fun DetailMorphPoster(
+    progress: () -> Float,
+    source: androidx.compose.ui.unit.DpRect,
+    target: androidx.compose.ui.unit.DpRect,
+    imageUrl: String,
+    entering: Boolean,
+) {
+    val density = LocalDensity.current
+    val context = coil3.compose.LocalPlatformContext.current
+    val sourceWidthPx = with(density) { source.width.dp.roundToPx() }
+    val sourceHeightPx = with(density) { source.height.dp.roundToPx() }
+    val heroRequest = remember(context, imageUrl, sourceWidthPx, sourceHeightPx) {
+        coil3.request.ImageRequest.Builder(context)
+            .data(imageUrl)
+            .size(sourceWidthPx, sourceHeightPx)
+            .build()
+    }
+
+    Box(
+        modifier = Modifier
+            .layout { measurable, constraints ->
+                val p = com.github.avbox.osc.ui.inlineSettleProgress(progress())
+                val widthPx = lerpFloat(source.width.value, target.width.value, p).dp.roundToPx()
+                val heightPx = lerpFloat(source.height.value, target.height.value, p).dp.roundToPx()
+                val leftPx = lerpFloat(source.left.value, target.left.value, p).dp.roundToPx()
+                val topPx = lerpFloat(source.top.value, target.top.value, p).dp.roundToPx()
+                val placeable = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(widthPx, heightPx))
+                val nodeWidth = if (constraints.maxWidth == androidx.compose.ui.unit.Constraints.Infinity) widthPx else constraints.maxWidth
+                val nodeHeight = if (constraints.maxHeight == androidx.compose.ui.unit.Constraints.Infinity) heightPx else constraints.maxHeight
+                layout(nodeWidth, nodeHeight) {
+                    placeable.place(leftPx, topPx)
+                }
+            }
+            .graphicsLayer {
+                val p = progress().coerceIn(0f, 1f)
+                alpha = when {
+                    p >= com.github.avbox.osc.ui.DetailInlineSettleProgress -> 0f
+                    entering -> 1f
+                    else -> (p / com.github.avbox.osc.ui.DetailHeroImageRetireProgress).coerceIn(0f, 1f)
+                }
+                clip = true
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp * com.github.avbox.osc.ui.inlineSettleProgress(p))
+                compositingStrategy = if (p < com.github.avbox.osc.ui.DetailHeroFadeOutProgress) {
+                    androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+                } else {
+                    androidx.compose.ui.graphics.CompositingStrategy.Auto
+                }
+            }
+            .drawWithContent {
+                drawContent()
+                val fade = (1f - progress() / com.github.avbox.osc.ui.DetailHeroFadeOutProgress).coerceIn(0f, 1f)
+                if (fade > 0f) {
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            *DetailHeroFadeStops
+                                .map { (position, value) -> position to Color.White.copy(alpha = 1f - value) }
+                                .toTypedArray(),
+                        ),
+                        alpha = fade,
+                        blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                    )
+                }
+            },
+    ) {
+        coil3.compose.AsyncImage(
+            model = heroRequest,
+            contentDescription = null,
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+}
+
+private fun lerpFloat(start: Float, stop: Float, fraction: Float): Float =
+    start + (stop - start) * fraction

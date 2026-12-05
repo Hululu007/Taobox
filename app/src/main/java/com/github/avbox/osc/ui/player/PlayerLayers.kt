@@ -218,7 +218,8 @@ fun PlayerSideButtons(state: PlayerUiState, actions: PlayerActions, iconBox: Dp)
             startSide = true,
             edge = edge,
             iconSize = iconSize,
-            visible = shown && !state.locked,
+            // 内嵌小窗不显示旋转按钮（点了整个软件旋转无意义），锁定保留
+            visible = shown && !state.locked && !state.inlineMode,
             onClick = actions::onRotateClicked,
         )
         SideButton(

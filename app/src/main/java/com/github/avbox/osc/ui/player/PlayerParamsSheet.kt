@@ -109,8 +109,7 @@ private fun PlaybackParams(
         ParamsGroupDivider()
         ParamsSliderGroup(R.string.player_params_speed, sheet.speed, R.drawable.player_ic_params_speed)
         ParamsGroupDivider()
-        ParamsTimeGroup(sheet)
-        ParamsGroupDivider()
+        // 片头片尾已移到底栏文字按钮，更多菜单不再重复（用户要求）
         ParamsChoiceGroup(R.string.live_group_scale, sheet.scale, R.drawable.player_ic_params_scale)
         ParamsGroupDivider()
         SheetButton(

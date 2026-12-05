@@ -120,7 +120,7 @@ private const val HERO_ROLL_INTERVAL_MS = 5000L
 
 private const val HERO_ROLL_ANIM_MS = 300
 
-private val DetailHeroFadeStops = arrayOf(
+internal val DetailHeroFadeStops = arrayOf(
     0.75f to 0.05f,
     0.84f to 0.40f,
     0.90f to 0.72f,

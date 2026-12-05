@@ -28,6 +28,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import kotlin.math.roundToInt
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -41,6 +48,39 @@ import com.github.avbox.osc.data.FollowDays
 import com.github.avbox.osc.ui.components.FollowReminderSheet
 
 internal val HeroScrollFadeDistance = 300.dp
+
+// ===== morph 飞行海报动画（上游移植）=====
+val DetailInlineHeaderHorizontalPadding = 16.dp
+val DetailInlineHeaderVerticalPadding = 12.dp
+val DetailInlinePosterWidth = 96.dp
+val DetailInlinePosterHeight = 144.dp
+
+/** 播放器滑入、头部收缩、飞行海报落位共用归一终点：三者同刻停止 */
+const val DetailInlineSettleProgress = 0.92f
+const val DetailHeroFadeOutProgress = 0.5f
+const val DetailHeroImageRetireProgress = 0.12f
+private const val DetailHiddenOffsetPx = -20_000
+private const val DetailInlineMotionEdgeFraction = 0.1f
+
+fun inlineSettleProgress(progress: Float): Float {
+    val t = ((progress - DetailHeroImageRetireProgress) /
+        (DetailInlineSettleProgress - DetailHeroImageRetireProgress)).coerceIn(0f, 1f)
+    return when {
+        t < DetailInlineMotionEdgeFraction -> {
+            val u = t / DetailInlineMotionEdgeFraction
+            DetailInlineMotionEdgeFraction * u * u * (2f - u)
+        }
+        t > 1f - DetailInlineMotionEdgeFraction -> {
+            val u = (1f - t) / DetailInlineMotionEdgeFraction
+            1f - DetailInlineMotionEdgeFraction * u * u * (2f - u)
+        }
+        else -> t
+    }
+}
+
+val LocalDetailPlayProgress = androidx.compose.runtime.staticCompositionLocalOf<() -> Float> { { 0f } }
+val LocalDetailHeroImage = androidx.compose.runtime.staticCompositionLocalOf { "" }
+
 
 internal fun heroScrollProgress(firstVisibleIndex: Int, firstVisibleOffset: Int, referencePx: Int): Float = when {
     firstVisibleIndex > 0 -> 1f
@@ -61,6 +101,13 @@ internal fun DetailContent(
     val vodUi by vm.vodUi.collectAsState()
     val info = vodUi?.info ?: return
 
+    // morph 飞行海报：进度由 DetailScreen 通过 LocalDetailPlayProgress 下发
+    val progress = LocalDetailPlayProgress.current
+    var heroHeightPx by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var inlineHeightPx by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val heroActive by remember { androidx.compose.runtime.derivedStateOf { progress() < DetailHeroFadeOutProgress } }
+    val inlinePosterVisible by remember { androidx.compose.runtime.derivedStateOf { progress() >= DetailInlineSettleProgress } }
+
     val flags = info.seriesFlags.orEmpty()
     val currentFlag = info.playFlag
     val episodes = info.seriesMap?.get(currentFlag).orEmpty()
@@ -80,20 +127,14 @@ internal fun DetailContent(
         contentPadding = PaddingValues(top = inlineTopInset, bottom = 32.dp),
     ) {
         item(key = "hero") {
-            if (inlineTopInset > 0.dp) {
-                // A2 内嵌态：紧凑头部（小海报左 + 标题/meta/简介右 + 按钮排），
-                // 播放器已在顶部承载，这里不再渲染大 hero。
-                DetailInlineHeader(
-                    info = info,
-                    description = description,
-                    collected = collected,
-                    followed = followRecord != null,
-                    onCollect = { vm.toggleCollect() },
-                    onMusic = { activity.openMusicPlayer() },
-                    onCast = { activity.openCast() },
-                    onFollow = { followScheduleOpen = true },
-                )
-            } else {
+            // morph：头部高度随 progress 从大 hero 收缩到内嵌紧凑头，
+            // DetailHero 淡出、DetailInlineHeader 淡入，飞行海报在 DetailScreen 层叠加。
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clipToBounds()
+                    .headerMorphHeight(progress, inlineTopInset, { heroHeightPx }, { inlineHeightPx }),
+            ) {
                 DetailHero(
                     title = info.name ?: "TVBox",
                     altTitle = info.en,
@@ -115,6 +156,44 @@ internal fun DetailContent(
                     onFollow = { followScheduleOpen = true },
                     vm = vm,
                     rollPaused = heroRollPaused,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .offset {
+                            if (heroActive) IntOffset.Zero else IntOffset(0, DetailHiddenOffsetPx)
+                        }
+                        .onSizeChanged {
+                            if (it.height > 0 && (progress() == 0f || progress() >= 1f || heroHeightPx == 0)) {
+                                heroHeightPx = it.height
+                            }
+                        }
+                        .graphicsLayer {
+                            alpha = (1f - progress() / DetailHeroFadeOutProgress).coerceIn(0f, 1f)
+                        }
+                        .drawWithContent {
+                            if (progress() < DetailHeroFadeOutProgress) drawContent()
+                        },
+                )
+                DetailInlineHeader(
+                    info = info,
+                    description = description,
+                    collected = collected,
+                    followed = followRecord != null,
+                    onCollect = { vm.toggleCollect() },
+                    onMusic = { activity.openMusicPlayer() },
+                    onCast = { activity.openCast() },
+                    onFollow = { followScheduleOpen = true },
+                    posterAlpha = if (inlinePosterVisible) 1f else 0f,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .offset {
+                            val base = inlineTopInset.toPx().roundToInt()
+                            IntOffset(0, if (heroActive) base + DetailHiddenOffsetPx else base)
+                        }
+                        .onSizeChanged { inlineHeightPx = it.height }
+                        .graphicsLayer {
+                            alpha = ((progress() - DetailHeroFadeOutProgress) /
+                                (DetailInlineSettleProgress - DetailHeroFadeOutProgress)).coerceIn(0f, 1f)
+                        },
                 )
             }
         }
@@ -241,6 +320,8 @@ private fun DetailInlineHeader(
     onMusic: () -> Unit,
     onCast: () -> Unit,
     onFollow: () -> Unit,
+    posterAlpha: Float = 1f,
+    modifier: Modifier = Modifier,
 ) {
     val meta = listOfNotNull(
         info.note?.trim().takeIf { !it.isNullOrEmpty() },
@@ -250,7 +331,7 @@ private fun DetailInlineHeader(
     val posterShape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -265,6 +346,7 @@ private fun DetailInlineHeader(
                 modifier = Modifier
                     .width(96.dp)
                     .height(144.dp)
+                    .graphicsLayer { alpha = posterAlpha }
                     .shadow(2.dp, posterShape)
                     .clip(posterShape),
             )
@@ -310,4 +392,33 @@ private fun DetailInlineHeader(
             modifier = Modifier.padding(top = 12.dp),
         )
     }
-}
+}/** morph：头部高度随进度从大 hero 收缩到内嵌紧凑头（上游 headerMorphHeight） */
+private fun Modifier.headerMorphHeight(
+    progress: () -> Float,
+    inset: androidx.compose.ui.unit.Dp,
+    heroHeightPx: () -> Int,
+    inlineHeightPx: () -> Int,
+): Modifier = this.then(
+    androidx.compose.ui.layout.layout { measurable, constraints ->
+        val settle = inlineSettleProgress(progress())
+        val childConstraints = androidx.compose.ui.unit.Constraints(
+            minWidth = 0,
+            maxWidth = constraints.maxWidth,
+            minHeight = 0,
+            maxHeight = androidx.compose.ui.unit.Constraints.Infinity,
+        )
+        val natural = measurable.measure(childConstraints)
+        val insetPx = inset.toPx() * settle
+        val from = heroHeightPx().takeIf { it > 0 } ?: natural.height
+        val to = inlineHeightPx().takeIf { it > 0 } ?: natural.height
+        val height = when {
+            settle <= 0f -> natural.height
+            settle >= 1f -> (inset.toPx() + to).roundToInt()
+            else -> (insetPx + from + (to - from) * settle).roundToInt()
+        }.coerceAtLeast(0)
+        val width = if (constraints.maxWidth == androidx.compose.ui.unit.Constraints.Infinity) natural.width else constraints.maxWidth
+        layout(width, height) {
+            natural.place(0, 0)
+        }
+    }
+)
