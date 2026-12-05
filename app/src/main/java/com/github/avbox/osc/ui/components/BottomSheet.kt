@@ -352,6 +352,7 @@ private fun SheetOverlay(
         entered = entered,
         variant = variant,
         durationMs = durationMs,
+        settleSpec = panelSpec,
         scope = scope,
         dismiss = { dismissWithAnimation() },
         dismissThen = { action -> dismissWithAnimation(action) },
@@ -372,6 +373,7 @@ private fun SheetSurface(
     entered: Boolean,
     variant: SheetVariant,
     durationMs: Int,
+    settleSpec: androidx.compose.animation.core.FiniteAnimationSpec<Float>,
     scope: CoroutineScope,
     dismiss: () -> Unit,
     dismissThen: (action: () -> Unit) -> Unit,
@@ -489,7 +491,7 @@ private fun SheetSurface(
                                         if (dismiss) {
                                             dismiss()
                                         } else {
-                                            scope.launch { collapse.animateTo(0f, panelSpec) }
+                                            scope.launch { collapse.animateTo(0f, settleSpec) }
                                         }
                                     },
                                 ),
