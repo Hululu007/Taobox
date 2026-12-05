@@ -528,12 +528,13 @@ private fun DetailMorphPoster(
 ) {
     val density = LocalDensity.current
     val context = coil3.compose.LocalPlatformContext.current
-    val sourceWidthPx = with(density) { source.width.roundToPx() }
-    val sourceHeightPx = with(density) { source.height.roundToPx() }
+    val sourceWidthPx = with(density) { source.w.roundToPx() }
+    val sourceHeightPx = with(density) { source.h.roundToPx() }
     val heroRequest = remember(context, imageUrl, sourceWidthPx, sourceHeightPx) {
         coil3.request.ImageRequest.Builder(context)
             .data(imageUrl)
-            .size(sourceWidthPx, sourceHeightPx)
+            .size(coil3.size.Size(sourceWidthPx, sourceHeightPx))
+            .transitionFactory(coil3.transition.Transition.Factory.NONE)
             .build()
     }
 
@@ -541,8 +542,8 @@ private fun DetailMorphPoster(
         modifier = Modifier
             .layout { measurable, constraints ->
                 val p = com.github.avbox.osc.ui.inlineSettleProgress(progress())
-                val widthPx = lerpFloat(source.width.value, target.width.value, p).dp.roundToPx()
-                val heightPx = lerpFloat(source.height.value, target.height.value, p).dp.roundToPx()
+                val widthPx = lerpFloat(source.w.value, target.w.value, p).dp.roundToPx()
+                val heightPx = lerpFloat(source.h.value, target.h.value, p).dp.roundToPx()
                 val leftPx = lerpFloat(source.left.value, target.left.value, p).dp.roundToPx()
                 val topPx = lerpFloat(source.top.value, target.top.value, p).dp.roundToPx()
                 val placeable = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(widthPx, heightPx))
@@ -591,6 +592,11 @@ private fun DetailMorphPoster(
         )
     }
 }
+
+private val androidx.compose.ui.unit.DpRect.w: androidx.compose.ui.unit.Dp
+    get() = right - left
+private val androidx.compose.ui.unit.DpRect.h: androidx.compose.ui.unit.Dp
+    get() = bottom - top
 
 private fun lerpFloat(start: Float, stop: Float, fraction: Float): Float =
     start + (stop - start) * fraction
