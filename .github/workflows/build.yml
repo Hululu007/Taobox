@@ -79,24 +79,18 @@ jobs:
         id: apk
         run: |
           set -e
-          # 手机包（phone flavor）
-          SRC_P="$(find app/build/outputs/apk/phone/release -name '*.apk' | head -n1)"
-          test -f "$SRC_P" || { echo "::error::未找到 phone release APK"; exit 1; }
-          # 电视包（tv flavor）
-          SRC_T="$(find app/build/outputs/apk/tv/release -name '*.apk' | head -n1)"
-          test -f "$SRC_T" || { echo "::error::未找到 tv release APK"; exit 1; }
+          SRC="$(find app/build/outputs/apk/release -name '*.apk' | head -n1)"
+          test -f "$SRC" || { echo "::error::未找到 release APK"; exit 1; }
           APKSIGNER="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner -type f | sort -r | head -n1)"
-          "$APKSIGNER" verify --print-certs "$SRC_P" | tee sign.txt
-          cp "$SRC_P" "TaoBox.apk"
-          cp "$SRC_T" "TaoBox-TV.apk"
-          echo "path=TaoBox.apk" >> "$GITHUB_OUTPUT"
-          ls -lh TaoBox.apk TaoBox-TV.apk
+          "$APKSIGNER" verify --print-certs "$SRC" | tee sign.txt
+          OUT="TaoBox.apk"
+          cp "$SRC" "$OUT"
+          echo "path=$OUT" >> "$GITHUB_OUTPUT"
+          ls -lh "$OUT"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: taobox-release
-          path: |
-            TaoBox.apk
-            TaoBox-TV.apk
+          path: ${{ steps.apk.outputs.path }}
           retention-days: 90

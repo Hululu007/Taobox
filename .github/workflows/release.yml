@@ -94,8 +94,8 @@ jobs:
         id: apk
         run: |
           set -euo pipefail
-          SRC="$(find app/build/outputs/apk/phone/release -name '*.apk' | head -n1)"
-          test -f "$SRC" || { echo "::error::未找到 phone release APK"; exit 1; }
+          SRC=app/build/outputs/apk/release/AVBox_release.apk
+          test -f "$SRC" || { echo "::error::未找到 $SRC"; exit 1; }
 
           VERSION='${{ github.event.inputs.version }}'
           OUT="TaoBox_${VERSION}_arm64-v8a.apk"
