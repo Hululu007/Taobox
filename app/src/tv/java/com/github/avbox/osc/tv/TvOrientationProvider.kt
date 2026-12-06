@@ -57,10 +57,6 @@ private class TvOrientationCallbacks : Application.ActivityLifecycleCallbacks {
         applyLandscape(activity)
     }
 
-    override fun onActivityConfigurationChanged(activity: Activity, newConfig: android.content.res.Configuration) {
-        applyLandscape(activity)
-    }
-
     override fun onActivityStarted(activity: Activity) = Unit
     override fun onActivityPaused(activity: Activity) = Unit
     override fun onActivityStopped(activity: Activity) = Unit

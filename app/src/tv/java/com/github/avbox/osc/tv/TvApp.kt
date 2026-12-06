@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -57,7 +59,7 @@ import com.github.avbox.osc.ui.page.HomeViewModel
  */
 private enum class TvTab(val label: String, val iconRes: Int, val vector: androidx.compose.ui.graphics.vector.ImageVector? = null) {
     HOME("首页", R.drawable.ic_tab_home),
-    SEARCH("搜索", 0, androidx.compose.material.icons.Icons.Filled.Search),
+    SEARCH("搜索", 0, Icons.Filled.Search),
     HISTORY("历史", R.drawable.ic_tab_history),
     FAVORITE("收藏", R.drawable.ic_tab_collect),
     SETTINGS("设置", R.drawable.ic_tab_mine),
