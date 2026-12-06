@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -57,11 +55,13 @@ import com.github.avbox.osc.ui.page.HomeViewModel
  * 遥控器左右键切换、OK 键确认；触屏也可直接点。
  * 首页使用 TV 独立实现（TvHomePage），不改动手机版 HomePage。
  */
-private enum class TvTab(val label: String, val iconRes: Int, val vector: androidx.compose.ui.graphics.vector.ImageVector? = null) {
+/**
+ * TV 顶栏 = 手机版底部导航搬过来：首页 / 缓存 / 设置，中間插直播按钮。
+ * 顺序与手机版一致（live 插在第 tabCount/2 位置）。
+ */
+private enum class TvTab(val label: String, val iconRes: Int) {
     HOME("首页", R.drawable.ic_tab_home),
-    SEARCH("搜索", 0, Icons.Filled.Search),
-    HISTORY("历史", R.drawable.ic_tab_history),
-    FAVORITE("收藏", R.drawable.ic_tab_collect),
+    OFFLINE("缓存", R.drawable.ic_tab_offline),
     SETTINGS("设置", R.drawable.ic_tab_mine),
 }
 
@@ -89,14 +89,17 @@ fun TvApp(modifier: Modifier = Modifier) {
 
     // tab 焦点请求器，进入时聚焦首页
     val tabRequesters = remember { List(tabs.size) { FocusRequester() } }
+    val liveRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { tabRequesters[0].requestFocus() } }
+
+    // 顶栏 slot：手机版逻辑（3 tab + 1 直播按钮 = 4 个 slot，直播在 index 1）
+    val slotCount = tabs.size + 1
 
     Column(
         modifier = modifier
             .background(MaterialTheme.colorScheme.background)
-            .onKeyEvent { ev -> handleNavKeys(ev, tabs.size, { tabIndex }, { tabIndex = it }) }
-    ) {
-        // 顶栏（手机版底部导航搬过来：图标 + 选中文字）
+            .onKeyEvent { ev -> handleNavKeys(ev, slotCount, { tabIndex }, { tabIndex = it }) }
+    ) {        // 顶栏 = 手机版底部导航搬过来（首页 / 缓存 / 设置 + 中间直播）
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -107,34 +110,35 @@ fun TvApp(modifier: Modifier = Modifier) {
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
             tabs.forEachIndexed { index, tab ->
+                // 手机版逻辑：直播插在 tabCount/2 位置
+                if (index == tabs.size / 2) {
+                    TvNavItem(
+                        label = "直播",
+                        iconRes = R.drawable.ic_live_fab,
+                        selected = false,
+                        requester = liveRequester,
+                        onClick = { context.startActivity(Intent(context, LivePlayActivity::class.java)) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 TvNavItem(
                     label = tab.label,
                     iconRes = tab.iconRes,
-                    vector = tab.vector,
                     selected = index == tabIndex,
                     requester = tabRequesters[index],
                     onClick = { tabIndex = index },
                     modifier = Modifier.weight(1f),
                 )
             }
-            // 直播入口（手机版底部导航中间那颗）
-            TvNavItem(
-                label = "直播",
-                iconRes = R.drawable.ic_live_fab,
-                selected = false,
-                requester = remember { FocusRequester() },
-                onClick = { context.startActivity(Intent(context, LivePlayActivity::class.java)) },
-                modifier = Modifier.weight(1f),
-            )
         }
 
         // 内容区
         Box(modifier = Modifier.fillMaxSize().weight(1f)) {
             when (tabs[tabIndex]) {
                 TvTab.HOME -> HomePage(homeViewModel, PaddingValues(0.dp))
-                TvTab.SEARCH -> TvSearchPage(onPlay = { tabIndex = 0 })
-                TvTab.HISTORY -> TvLibraryPage(history = true, onOpen = { tabIndex = 0 })
-                TvTab.FAVORITE -> TvLibraryPage(history = false, onOpen = { tabIndex = 0 })
+                TvTab.OFFLINE -> OfflinePage(PaddingValues(0.dp)) { ep ->
+                    com.github.avbox.osc.ui.OfflinePlayer.play(context, ep)
+                }
                 TvTab.SETTINGS -> TvSettingsPage()
             }
         }
@@ -165,7 +169,6 @@ private fun handleNavKeys(
 private fun TvNavItem(
     label: String,
     iconRes: Int,
-    vector: androidx.compose.ui.graphics.vector.ImageVector? = null,
     selected: Boolean,
     requester: FocusRequester,
     onClick: () -> Unit,
@@ -191,21 +194,12 @@ private fun TvNavItem(
             .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (vector != null) {
-            Icon(
-                imageVector = vector,
-                contentDescription = label,
-                tint = tint,
-                modifier = Modifier.size(24.dp),
-            )
-        } else {
-            Icon(
-                painter = painterResource(iconRes),
-                contentDescription = label,
-                tint = tint,
-                modifier = Modifier.size(24.dp),
-            )
-        }
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = label,
+            tint = tint,
+            modifier = Modifier.size(24.dp),
+        )
         Text(
             text = label,
             fontSize = 12.sp,
