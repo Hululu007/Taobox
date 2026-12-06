@@ -3,6 +3,7 @@ package com.github.avbox.osc.tv
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -158,6 +159,7 @@ private fun TvTabChip(
                 if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
             )
             .focusRequester(requester)
+            .clickable(onClick = onClick)
             .onFocusChanged { focused = if (it.isFocused) 1 else 0 }
             .onKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && ev.key == Key.Enter) {
