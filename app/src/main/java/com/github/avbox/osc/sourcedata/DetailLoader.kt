@@ -27,7 +27,7 @@ class DetailLoader(
 
     // 详情内存缓存：短时间重复进同一部剧秒开（TTL 60s，LRU 8 条）。
     // fallback（换源回退）请求不走缓存，确保拿到新源的真实响应。
-    private val detailCache = DetailMemoryCache()
+    private val detailCache = DetailMemoryCache.global()
 
     suspend fun getDetail(sourceKey: String?, urlid: String) {
         getDetail(sourceKey, urlid, false)

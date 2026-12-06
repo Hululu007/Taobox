@@ -54,5 +54,14 @@ class DetailMemoryCache(
         const val DEFAULT_CAPACITY = 8
 
         fun key(sourceKey: String?, urlid: String): String = sourceKey.orEmpty() + "|" + urlid
+
+        /** 全局单例（上游 SourceRuntimeState.detailCache 模式）：跨详情页实例共享，
+         *  否则每次进详情页 SourceViewModel 新建导致缓存永不命中，重复请求源站转圈。 */
+        @Volatile
+        private var global: DetailMemoryCache? = null
+
+        fun global(): DetailMemoryCache = global ?: synchronized(this) {
+            global ?: DetailMemoryCache().also { global = it }
+        }
     }
 }
