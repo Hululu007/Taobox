@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+
+    <application tools:node="merge">
+        <!-- TV 独立入口：MAIN/LAUNCHER + LEANBACK_LAUNCHER -->
+        <activity
+            android:name="com.github.avbox.osc.tv.TvMainActivity"
+            android:exported="true"
+            android:theme="@style/AppTheme">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- 覆盖手机版 MainActivity：去掉其 LAUNCHER intent-filter，TV 只留一个入口 -->
+        <activity
+            android:name="com.github.avbox.osc.ui.MainActivity"
+            android:exported="false"
+            tools:node="replace" />
+    </application>
+</manifest>
