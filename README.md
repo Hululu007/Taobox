@@ -43,22 +43,6 @@ TaoBox 是一个面向移动端的视频播放器框架，默认不内置任何�
 
 构建产物位于 `app/build/outputs/apk/release/`。
 
-## 截图展示
-
-<table>
-  <tr>
-    <td align="center"><img src="images/1.jpg" width="270"/><br/><sub>首页</sub></td>
-    <td align="center"><img src="images/2.jpg" width="270"/><br/><sub>播放页</sub></td>
-    <td align="center"><img src="images/3.jpg" width="270"/><br/><sub>历史页</sub></td>
-    <td align="center"><img src="images/4.jpg" width="270"/><br/><sub>设置页</sub></td>
-   </tr>
-</table>
-
-<p align="center">
-  <img src="images/5.jpg" alt="首页"/>
-  <br/><sub>宽屏首页</sub>
-</p>
-
 ## 免责声明
 
 TaoBox 仅提供播放界面、源配置管理和本地播放能力，默认不预置、不内置、不提供任何影视内容、直播频道或第三方解析接口。用户自行添加的第三方源的合法性、准确性由源提供方和用户自行判断并承担责任。使用本软件请遵守所在国家或地区的法律法规。
