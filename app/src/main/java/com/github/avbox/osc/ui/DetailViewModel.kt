@@ -1162,7 +1162,9 @@ class DetailViewModel : ViewModel(), TmdbPosterCache {
                 firstsourceKey,
                 vodName,
                 vodPicture,
-                wasPlaying = _fullScreen.value,
+                // 内嵌模式在播放但 fullScreen=false，用 _fullScreen 记快照会导致
+                // 换源失败回退时 resumable=false 不起播、一直转圈
+                wasPlaying = _playSignal.value > 0,
             )
         }
         sendCommand(PlaybackCommand.StopForSourceSwitch(str(R.string.detail_switching_source)))
