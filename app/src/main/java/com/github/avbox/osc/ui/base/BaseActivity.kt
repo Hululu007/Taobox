@@ -24,6 +24,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 
 import com.github.avbox.osc.R
+import com.github.avbox.osc.BuildConfig
 import com.github.avbox.osc.ui.WindowSize
 import com.github.avbox.osc.ui.settings.UiSettingsState
 import com.github.avbox.osc.util.ActivityStack
