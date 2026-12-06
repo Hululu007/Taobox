@@ -16,7 +16,6 @@ javaxServletApi = "4.0.1"
 androidxAppcompat = "1.8.0"
 androidxMedia = "1.8.0"
 androidxConstraintlayout = "2.2.2"
-androidxLifecycle = "2.2.0"
 androidxRecyclerview = "1.4.0"
 okhttp = "5.5.1"
 room = "3.0.3"
@@ -63,7 +62,6 @@ javax-servlet-api = { group = "javax.servlet", name = "javax.servlet-api", versi
 androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "androidxAppcompat" }
 androidx-media = { group = "androidx.media", name = "media", version.ref = "androidxMedia" }
 androidx-constraintlayout = { group = "androidx.constraintlayout", name = "constraintlayout", version.ref = "androidxConstraintlayout" }
-androidx-lifecycle-extensions = { group = "androidx.lifecycle", name = "lifecycle-extensions", version.ref = "androidxLifecycle" }
 androidx-recyclerview = { group = "androidx.recyclerview", name = "recyclerview", version.ref = "androidxRecyclerview" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
 okhttp-dnsoverhttps = { group = "com.squareup.okhttp3", name = "okhttp-dnsoverhttps", version.ref = "okhttp" }

@@ -6,6 +6,7 @@ import com.github.avbox.osc.bean.AbsJson
 import com.github.avbox.osc.bean.AbsSortJson
 import com.github.avbox.osc.bean.AbsSortXml
 import com.github.avbox.osc.bean.AbsXml
+import com.github.avbox.osc.bean.Movie
 import com.github.avbox.osc.bean.MovieSort
 import com.github.avbox.osc.util.AppLog
 import com.google.gson.Gson
@@ -252,6 +253,16 @@ class SourceResultParser(
                 xstream.autodetectAnnotations(true)
                 xstream.processAnnotations(AbsSortXml::class.java)
                 xstream.ignoreUnknownElements()
+                // 安全加固：禁止 $ref 引用，白名单限定可反序列化的类型
+                xstream.setMode(XStream.NO_REFERENCES)
+                xstream.allowTypes(
+                    AbsSortXml::class.java,
+                    MovieSort::class.java,
+                    MovieSort.SortData::class.java,
+                    MovieSort.SortFilter::class.java,
+                    Movie::class.java,
+                    Movie.Video::class.java,
+                )
                 return xstream
             }
         }
@@ -262,6 +273,13 @@ class SourceResultParser(
                 xstream.autodetectAnnotations(true)
                 xstream.processAnnotations(AbsXml::class.java)
                 xstream.ignoreUnknownElements()
+                // 安全加固：禁止 $ref 引用，白名单限定可反序列化的类型
+                xstream.setMode(XStream.NO_REFERENCES)
+                xstream.allowTypes(
+                    AbsXml::class.java,
+                    Movie::class.java,
+                    Movie.Video::class.java,
+                )
                 return xstream
             }
         }
