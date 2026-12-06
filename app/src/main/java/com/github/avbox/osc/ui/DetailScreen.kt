@@ -217,7 +217,17 @@ fun DetailScreen(activity: DetailActivity, vm: DetailViewModel) {
     }
 
     // A2：Inline 内嵌模式——播放器顶到屏幕最上，内容区下移避开
-    val inlineActive = playModeForEffect == com.github.avbox.osc.ui.DetailPlayMode.Inline && !fullBox
+    val inlineFullEnter = enteringFullscreen && vm.fullscreenOriginIsInline()
+    val fullFromInline = vm.fullscreenOriginIsInline() && (enteringFullscreen || full || fullBox)
+    val playerInline = playModeForEffect == com.github.avbox.osc.ui.DetailPlayMode.Inline && !fullBox && !inTransition
+    // 退出内嵌动画期间播放器仍在屏（沿 morph 曲线向上滑出），与上游 exitPlayerBox 一致
+    val exitPlayerBox by androidx.compose.runtime.remember(playModeForEffect, fullBox, inTransition) {
+        androidx.compose.runtime.derivedStateOf {
+            playModeForEffect == com.github.avbox.osc.ui.DetailPlayMode.Detail && !fullBox && !inTransition && morph.value > 0f
+        }
+    }
+    val playerBoxActive = playerInline || exitPlayerBox || inlineFullEnter
+    val inlineActive = playerBoxActive
     val statusTop = with(androidx.compose.ui.platform.LocalDensity.current) {
         WindowInsets.statusBarsIgnoringVisibility.getTop(this).toDp()
     }
@@ -446,7 +456,7 @@ fun DetailScreen(activity: DetailActivity, vm: DetailViewModel) {
                                     listState = listState,
                                     onPosterPic = { backdropPic = it },
                                     onSeed = { argb -> if (argb != null) backdropSeed = argb },
-                                    inlineTopInset = if (inlineActive) (statusTop + inlinePlayerHeight) else androidx.compose.ui.unit.Dp(0f),
+                                    inlineTopInset = statusTop + inlinePlayerHeight,
                                 )
                             }
                         }
