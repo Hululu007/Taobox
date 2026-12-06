@@ -852,8 +852,10 @@ class DetailViewModel : ViewModel(), TmdbPosterCache {
                 loadAiSummary(info)
                 if (pendingAutoPlay && !playingList.isNullOrEmpty()) {
                     pendingAutoPlay = false
-                    com.github.avbox.osc.util.DiagLog.i("SRC", "autoPlay after detail ready")
-                    onPlayRequested(DetailPlaybackEntry.Episode)
+                    // SwitchRollback 策略：起播但不改播放模式（enterFullScreen=false、不设 Inline），
+                    // _playMode 保持换源前的值 → 全屏换源仍是全屏，内嵌换源仍是内嵌。
+                    com.github.avbox.osc.util.DiagLog.i("SRC", "autoPlay after detail ready playMode=${_playMode.value}")
+                    applyPlaybackEntry(DetailPlaybackEntry.SwitchRollback, resumable = true)
                 }
                 if (playingList.isNullOrEmpty()) {
                     if (retryDetailOnce("no-line")) return@launch
