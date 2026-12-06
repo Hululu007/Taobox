@@ -1134,6 +1134,7 @@ class DetailViewModel : ViewModel(), TmdbPosterCache {
         synchronized(fallbackCandidates) { fallbackCandidates.firstOrNull { it.sourceKey == key } }
 
     fun switchSource(video: Movie.Video) {
+        val wasPlaying = switchSnapshot?.wasPlaying ?: _fullScreen.value
         stopPlaybackForSwitch()
         captureFallbackEpisode()
         detailRetryTarget = null
@@ -1141,6 +1142,8 @@ class DetailViewModel : ViewModel(), TmdbPosterCache {
         vodName = video.name ?: vodName
         vodPicture = video.pic ?: vodPicture
         resetEngineState(keepChips = true)
+        // 换源前正在播放 → 新源数据 Ready 后要自动续播，否则只显示"正在切换片源"转圈不播放
+        pendingAutoPlay = wasPlaying
         loadDetail(video.id.orEmpty(), video.sourceKey.orEmpty())
     }
 
@@ -1199,6 +1202,9 @@ class DetailViewModel : ViewModel(), TmdbPosterCache {
         if (fallbackActive) return true
         val title = (if (vodInfo?.name.isNullOrEmpty()) vodName else vodInfo?.name).orEmpty().trim()
         if (title.isEmpty()) return false
+        // 自动换源（线路耗尽）是播放中触发的，新源 Ready 后要自动续播，
+        // 否则只显示"正在切换片源"转圈不播放。
+        pendingAutoPlay = true
         fallbackKeepCurrentDetail = fromLinesExhausted && vodInfo != null && !vodInfo?.seriesMap.isNullOrEmpty()
         captureFallbackEpisode()
         searchTitle = title
