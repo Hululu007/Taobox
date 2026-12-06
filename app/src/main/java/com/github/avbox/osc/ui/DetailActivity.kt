@@ -245,6 +245,11 @@ class DetailActivity : BaseActivity(), PageHost {
             container.clearSourceSwitchTip()
             return
         }
+        // 换源成功后起播：显式清掉"正在切换片源"转圈，
+        // 不依赖底层 isPlaybackStarted 回调（新源起播失败/卡住时它会一直转）。
+        // 用 hideTipOnUiThread 而非 clearSourceSwitchTip：后者有 isSwitchStopPending 门禁，
+        // 标志被 play() 提前清掉时会被拦住导致转圈清不掉。
+        container.hideTipOnUiThread()
         container.setData(session)
     }
 
