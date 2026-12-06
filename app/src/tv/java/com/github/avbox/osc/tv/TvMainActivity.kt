@@ -19,7 +19,7 @@ class TvMainActivity : BaseActivity() {
     override fun keepStatusBarHidden(): Boolean = true
 
     override fun init() {
-        AppLog.i("TV", "TvMainActivity init")
+        AppLog.i("TV TvMainActivity init")
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContent {
             AVBoxTheme {
