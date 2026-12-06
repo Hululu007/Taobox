@@ -46,6 +46,16 @@
             android:exported="false"
             android:screenOrientation="fullSensor"
             tools:node="merge" />
+        <activity
+            android:name="com.github.avbox.osc.tv.TvSearchActivity"
+            android:exported="false"
+            android:screenOrientation="fullSensor"
+            tools:node="merge" />
+        <activity
+            android:name="com.github.avbox.osc.tv.TvRecordsActivity"
+            android:exported="false"
+            android:screenOrientation="fullSensor"
+            tools:node="merge" />
 
         <!-- TV 全局横屏：早于任何 Activity 启动，统一强制跟随设备方向 -->
         <provider

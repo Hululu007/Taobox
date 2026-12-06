@@ -46,7 +46,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.github.avbox.osc.R
 import com.github.avbox.osc.api.AppBootstrap
 import com.github.avbox.osc.ui.LivePlayActivity
-import com.github.avbox.osc.ui.page.HomePage
+
 import com.github.avbox.osc.ui.page.HomeViewModel
 
 /**
@@ -135,7 +135,7 @@ fun TvApp(modifier: Modifier = Modifier) {
         // 内容区
         Box(modifier = Modifier.fillMaxSize().weight(1f)) {
             when (tabs[tabIndex]) {
-                TvTab.HOME -> HomePage(homeViewModel, PaddingValues(0.dp))
+                TvTab.HOME -> TvHomePage(homeViewModel, PaddingValues(0.dp))
                 TvTab.OFFLINE -> OfflinePage(PaddingValues(0.dp)) { ep ->
                     com.github.avbox.osc.ui.OfflinePlayer.play(context, ep)
                 }
