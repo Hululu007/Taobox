@@ -332,7 +332,7 @@ private fun MainContent() {
                         )
                         CompositionLocalProvider(LocalLifecycleOwner provides pageLifecycleOwner) {
                             when (AppTab.entries[page]) {
-                                AppTab.HOME -> HomePage(homeViewModel, pageContentPadding)
+                                AppTab.HOME -> HomePage(homeViewModel, pageContentPadding, compactActions = BuildConfig.FLAVOR == "tv")
                                 AppTab.OFFLINE -> OfflinePage(pageContentPadding) { ep ->
                                     OfflinePlayer.play(context, ep)
                                 }

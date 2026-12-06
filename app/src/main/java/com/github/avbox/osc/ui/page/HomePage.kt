@@ -133,6 +133,8 @@ private val HomeCapsuleArrowInset = 5.dp
 fun HomePage(
     vm: HomeViewModel,
     contentPadding: PaddingValues = PaddingValues(0.dp),
+    /** TV 版：右上胶囊只留三点（搜索/历史走顶部 tab） */
+    compactActions: Boolean = false,
 ) {
     val navStart = contentPadding.calculateStartPadding(LocalLayoutDirection.current)
     val navBottom = contentPadding.calculateBottomPadding()
@@ -255,6 +257,40 @@ fun HomePage(
                         contentDescription = stringResource(R.string.search_settings),
                         tint = MaterialTheme.colorScheme.onSurface,
                     )
+                }
+                if (!compactActions) {
+                    // 记录入口：放在三点与搜索之间，独立 Activity（主页下一层）
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clickable {
+                                context.startActivity(
+                                    Intent(context, com.github.avbox.osc.ui.RecordsActivity::class.java),
+                                )
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_tab_records),
+                            contentDescription = stringResource(R.string.tab_records),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    // 搜索（原有样式）
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clickable {
+                                context.startActivity(Intent(context, SearchActivity::class.java))
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Search,
+                            contentDescription = stringResource(R.string.common_search),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                 }
                 // 记录入口：放在三点与搜索之间，独立 Activity（主页下一层）
                 Box(

@@ -199,6 +199,10 @@ abstract class BaseActivity : AppCompatActivity(), CustomAdapt {
 
     open fun orientationPolicyValue(): Int {
         try {
+            // TV 版不锁竖屏（遥控器大屏场景，跟随设备方向）；手机版维持原策略
+            if (BuildConfig.FLAVOR == "tv") {
+                return ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
             val configuration = super.getResources().configuration
             return if (WindowSize.shouldLockPortrait(configuration.smallestScreenWidthDp))
                 ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
