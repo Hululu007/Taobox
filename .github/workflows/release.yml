@@ -98,7 +98,7 @@ jobs:
           test -f "$SRC" || { echo "::error::未找到 $SRC"; exit 1; }
 
           VERSION='${{ github.event.inputs.version }}'
-          OUT="AVBox_${VERSION}_arm64-v8a.apk"
+          OUT="TaoBox_${VERSION}_arm64-v8a.apk"
           cp "$SRC" "$OUT"
 
           APKSIGNER="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner -type f | sort -r | head -n1)"

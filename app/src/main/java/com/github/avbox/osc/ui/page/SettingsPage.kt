@@ -401,7 +401,7 @@ private fun AboutSheet(versionName: String, onDismiss: () -> Unit) {
     }
 }
 
-private const val GITHUB_REPO_URL = "https://github.com/ShanguiL/AVBox"
+private const val GITHUB_REPO_URL = "https://github.com/ShanguiL/Taobox"
 
 private fun openExternalUrl(context: Context, url: String) {
     try {

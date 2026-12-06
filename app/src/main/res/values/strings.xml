@@ -111,7 +111,7 @@
     <string name="search_no_result">「%1$s」暂无搜索结果</string>
 
     <string name="cast_title">投屏到设备</string>
-    <string name="cast_hint">确认电视/盒子已安装AVBox或已打开DLNA投屏\n电视/盒子与手机连接在同一Wi-Fi下</string>
+    <string name="cast_hint">确认电视/盒子已安装TaoBox或已打开DLNA投屏\n电视/盒子与手机连接在同一Wi-Fi下</string>
     <string name="cast_permission_hint">需要允许「附近的设备」权限才能搜索投屏设备\n开启后点「刷新」重试</string>
     <string name="cast_searching">正在搜索设备...</string>
     <string name="cast_no_device">未找到可用设备</string>
@@ -486,7 +486,7 @@
     <string name="settings_about">关于</string>
     <string name="settings_about_subtitle">查看详细信息</string>
     <string name="settings_about_version">版本 v%1$s</string>
-    <string name="settings_about_disclaimer">本软件仅提供聚合展示与本地/网络媒体播放功能，所有资源均来自用户自行配置的互联网接口。软件不参与任何内置、制作、上传、储存、下载等内容。本软件仅供开源技术学习与交流参考，请于安装后24小时内删除，切勿用于任何违法违规或商业用途。\n\n【隐私保护】\n本软件严格保护用户隐私，不采集、不上传、不存储您的任何个人信息、设备识别码、观看历史及接口配置数据，所有配置与记录均仅保存在本地设备中。\n\n【合作推广说明】\n软件内附带的“流量卡办理入口”为第三方运营商合作推广渠道，仅供有大流量需求的用户自愿选择，与本软件功能无任何强制捆绑（不办理亦可正常使用全部功能）。套餐资费、发货激活及售后服务均由对应运营商负责，办理前请仔细阅读页面资费说明。\n\n打包分发请保留出处\nhttps://github.com/CatVodTVOfficial/TVBoxOSC\nhttps://github.com/q215613905/TVBoxOS\nhttps://github.com/XiaochangXu/AVBox</string>
+    <string name="settings_about_disclaimer">本软件仅提供聚合展示与本地/网络媒体播放功能，所有资源均来自用户自行配置的互联网接口。软件不参与任何内置、制作、上传、储存、下载等内容。本软件仅供开源技术学习与交流参考，请于安装后24小时内删除，切勿用于任何违法违规或商业用途。\n\n【隐私保护】\n本软件严格保护用户隐私，不采集、不上传、不存储您的任何个人信息、设备识别码、观看历史及接口配置数据，所有配置与记录均仅保存在本地设备中。\n\n【合作推广说明】\n软件内附带的“流量卡办理入口”为第三方运营商合作推广渠道，仅供有大流量需求的用户自愿选择，与本软件功能无任何强制捆绑（不办理亦可正常使用全部功能）。套餐资费、发货激活及售后服务均由对应运营商负责，办理前请仔细阅读页面资费说明。\n\n打包分发请保留出处\nhttps://github.com/CatVodTVOfficial/TVBoxOSC\nhttps://github.com/q215613905/TVBoxOS\nhttps://github.com/ShanguiL/Taobox</string>
     <string name="settings_github">访问 GitHub 仓库</string>
     <string name="settings_github_subtitle">访问项目源代码仓库</string>
     <string name="settings_app_tagline">一款开源的视频播放器</string>
@@ -615,7 +615,7 @@
     <string name="toast_local_missing_files_all_files">还有 %1$d 个同目录文件没搬过来,请选择该配置所在的文件夹(开启「所有文件访问」后可直接引用原目录,不必搬文件)</string>
     <string name="toast_storage_asked_by_spider">权限由爬虫模块申请</string>
     <string name="toast_local_tree_denied">没拿到该配置所在文件夹的授权,已取消导入(可再点一次重试)</string>
-    <string name="toast_local_tree_forbidden">该配置在系统不允许授权的目录里(存储根/下载/Android),请把它放进自建文件夹(如 手机存储/AVBox/)后再导入</string>
+    <string name="toast_local_tree_forbidden">该配置在系统不允许授权的目录里(存储根/下载/Android),请把它放进自建文件夹(如 手机存储/TaoBox/)后再导入</string>
     <string name="toast_local_refs_missing">还有 %1$d 个同目录引用的文件没搬过来,该源可能不可用(可重新导入)</string>
     <string name="player_channel_mono">单声道</string>
     <string name="player_channel_stereo">立体声</string>

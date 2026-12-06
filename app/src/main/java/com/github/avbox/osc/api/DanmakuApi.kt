@@ -397,7 +397,7 @@ class DanmakuApi {
             val secret = DanmuSettingsState.appSecret.trim()
             val isDdp = url.contains("dandanplay.net", ignoreCase = true)
             val builder = okhttp3.Request.Builder().url(url).tag(TAG)
-            builder.header("User-Agent", "AVBox/2.0.0")
+            builder.header("User-Agent", "TaoBox/2.0.0")
             if (body != null) builder.post(body)
             if (isDdp) {
                 if (appId.isNotEmpty() && secret.isNotEmpty()) {
