@@ -48,6 +48,8 @@ import com.github.avbox.osc.api.AppBootstrap
 import com.github.avbox.osc.ui.LivePlayActivity
 
 import com.github.avbox.osc.ui.page.HomeViewModel
+import com.github.avbox.osc.ui.page.OfflinePage
+import com.github.avbox.osc.ui.page.OfflinePlayer
 
 /**
  * TV 版主框架。
@@ -137,7 +139,7 @@ fun TvApp(modifier: Modifier = Modifier) {
             when (tabs[tabIndex]) {
                 TvTab.HOME -> TvHomePage(homeViewModel, PaddingValues(0.dp))
                 TvTab.OFFLINE -> OfflinePage(PaddingValues(0.dp)) { ep ->
-                    com.github.avbox.osc.ui.OfflinePlayer.play(context, ep)
+                    OfflinePlayer.play(context, ep)
                 }
                 TvTab.SETTINGS -> TvSettingsPage()
             }
