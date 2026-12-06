@@ -110,8 +110,16 @@ fun TvApp(modifier: Modifier = Modifier) {
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
             tabs.forEachIndexed { index, tab ->
-                // 手机版逻辑：直播插在 tabCount/2 位置
-                if (index == tabs.size / 2) {
+                TvNavItem(
+                    label = tab.label,
+                    iconRes = tab.iconRes,
+                    selected = index == tabIndex,
+                    requester = tabRequesters[index],
+                    onClick = { tabIndex = index },
+                    modifier = Modifier.weight(1f),
+                )
+                // 顺序：首页 / 直播 / 缓存 / 设置（直播插在首页之后）
+                if (index == 0) {
                     TvNavItem(
                         label = "直播",
                         iconRes = R.drawable.ic_live_fab,
@@ -121,14 +129,6 @@ fun TvApp(modifier: Modifier = Modifier) {
                         modifier = Modifier.weight(1f),
                     )
                 }
-                TvNavItem(
-                    label = tab.label,
-                    iconRes = tab.iconRes,
-                    selected = index == tabIndex,
-                    requester = tabRequesters[index],
-                    onClick = { tabIndex = index },
-                    modifier = Modifier.weight(1f),
-                )
             }
         }
 

@@ -18,8 +18,10 @@ class TvThemeSettingsActivity : AppCompatActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContent {
             AVBoxTheme {
-                SheetHostScaffold {
-                    ThemeSettingsScreen(onNavigateBack = { finish() })
+                TvConfigurationOverride {
+                    SheetHostScaffold {
+                        ThemeSettingsScreen(onNavigateBack = { finish() })
+                    }
                 }
             }
         }

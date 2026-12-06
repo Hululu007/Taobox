@@ -24,8 +24,10 @@ class TvConfigManageActivity : AppCompatActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContent {
             AVBoxTheme {
-                SheetHostScaffold {
-                    ConfigManageScreen(onNavigateBack = { finish() })
+                TvConfigurationOverride {
+                    SheetHostScaffold {
+                        ConfigManageScreen(onNavigateBack = { finish() })
+                    }
                 }
             }
         }

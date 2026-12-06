@@ -17,7 +17,9 @@ class TvPlaySettingsActivity : AppCompatActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContent {
             AVBoxTheme {
-                PlaySettingsScreen(onNavigateBack = { finish() })
+                TvConfigurationOverride {
+                    PlaySettingsScreen(onNavigateBack = { finish() })
+                }
             }
         }
     }
