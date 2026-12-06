@@ -108,7 +108,7 @@ fun TvApp(modifier: Modifier = Modifier) {
         // 内容区
         Box(modifier = Modifier.fillMaxSize().weight(1f)) {
             when (tabs[tabIndex]) {
-                TvTab.HOME -> HomePage(homeViewModel, PaddingValues(0.dp))
+                TvTab.HOME -> HomePage(homeViewModel, PaddingValues(0.dp), compactActions = true)
                 TvTab.SEARCH -> TvSearchPage(onPlay = { tabIndex = 0 })
                 TvTab.HISTORY -> TvLibraryPage(history = true, onOpen = { tabIndex = 0 })
                 TvTab.FAVORITE -> TvLibraryPage(history = false, onOpen = { tabIndex = 0 })

@@ -7,9 +7,10 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -46,25 +47,32 @@ fun TvSettingsPage() {
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text("设置", fontSize = 26.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 8.dp))
-        items.forEach { (label, cls) ->
-            val open = { context.startActivity(Intent(context, cls)) }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(72.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .clickable(onClick = open)
-                    .focusable(true)
-                    .onKeyEvent { ev ->
-                        if (ev.type == KeyEventType.KeyDown && ev.key == Key.Enter) {
-                            open(); true
-                        } else false
+        // 横屏 2 列网格：四项两行放下，遥控上下左右/触屏点击均可
+        items.chunked(2).forEach { rowItems ->
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.fillMaxWidth()) {
+                rowItems.forEach { (label, cls) ->
+                    val open = { context.startActivity(Intent(context, cls)) }
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 64.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surface)
+                            .clickable(onClick = open)
+                            .focusable(true)
+                            .onKeyEvent { ev ->
+                                if (ev.type == KeyEventType.KeyDown && ev.key == Key.Enter) {
+                                    open(); true
+                                } else false
+                            }
+                            .padding(horizontal = 24.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(label, fontSize = 20.sp)
                     }
-                    .padding(horizontal = 24.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(label, fontSize = 20.sp)
+                }
+                // 补齐空位保持列宽一致
+                if (rowItems.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }
