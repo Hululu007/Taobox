@@ -10,7 +10,8 @@
         <activity
             android:name="com.github.avbox.osc.tv.TvMainActivity"
             android:exported="true"
-            android:theme="@style/AppTheme.Splash">
+            android:theme="@style/AppTheme.Splash"
+            android:screenOrientation="fullSensor">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -23,5 +24,34 @@
             android:name="com.github.avbox.osc.ui.MainActivity"
             android:exported="false"
             tools:node="replace" />
+
+        <!-- TV 版设置页壳：复用手机版页面内容，但独立 Activity（横屏 + 遥控操作） -->
+        <activity
+            android:name="com.github.avbox.osc.tv.TvConfigManageActivity"
+            android:exported="false"
+            android:screenOrientation="fullSensor"
+            tools:node="merge" />
+        <activity
+            android:name="com.github.avbox.osc.tv.TvPlaySettingsActivity"
+            android:exported="false"
+            android:screenOrientation="fullSensor"
+            tools:node="merge" />
+        <activity
+            android:name="com.github.avbox.osc.tv.TvPreferenceSettingsActivity"
+            android:exported="false"
+            android:screenOrientation="fullSensor"
+            tools:node="merge" />
+        <activity
+            android:name="com.github.avbox.osc.tv.TvThemeSettingsActivity"
+            android:exported="false"
+            android:screenOrientation="fullSensor"
+            tools:node="merge" />
+
+        <!-- TV 全局横屏：早于任何 Activity 启动，统一强制跟随设备方向 -->
+        <provider
+            android:name="com.github.avbox.osc.tv.TvOrientationProvider"
+            android:authorities="${applicationId}.tvoverlay"
+            android:exported="false"
+            android:initOrder="999" />
     </application>
 </manifest>

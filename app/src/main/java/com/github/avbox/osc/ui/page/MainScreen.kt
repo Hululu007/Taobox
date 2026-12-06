@@ -2,7 +2,6 @@
 
 package com.github.avbox.osc.ui.page
 
-import com.github.avbox.osc.BuildConfig
 import com.github.avbox.osc.api.AppBootstrap
 import android.app.Activity
 import android.content.Intent
@@ -333,7 +332,7 @@ private fun MainContent() {
                         )
                         CompositionLocalProvider(LocalLifecycleOwner provides pageLifecycleOwner) {
                             when (AppTab.entries[page]) {
-                                AppTab.HOME -> HomePage(homeViewModel, pageContentPadding, compactActions = BuildConfig.FLAVOR == "tv")
+                                AppTab.HOME -> HomePage(homeViewModel, pageContentPadding)
                                 AppTab.OFFLINE -> OfflinePage(pageContentPadding) { ep ->
                                     OfflinePlayer.play(context, ep)
                                 }

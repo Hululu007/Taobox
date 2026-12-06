@@ -22,7 +22,9 @@ class TvMainActivity : AppCompatActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContent {
             AVBoxTheme {
-                TvApp(modifier = Modifier.fillMaxSize())
+                TvConfigurationOverride {
+                    TvApp(modifier = Modifier.fillMaxSize())
+                }
             }
         }
     }

@@ -27,20 +27,17 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.github.avbox.osc.ui.ConfigManageActivity
-import com.github.avbox.osc.ui.PlaySettingsActivity
-import com.github.avbox.osc.ui.PreferenceSettingsActivity
-import com.github.avbox.osc.ui.ThemeSettingsActivity
+import com.github.avbox.osc.util.AppLog
 
 /** TV 精简设置页：复用现有设置 Activity（配置源/播放/偏好/主题）。 */
 @Composable
 fun TvSettingsPage() {
     val context = LocalContext.current
     val items = listOf(
-        "订阅源管理" to ConfigManageActivity::class.java,
-        "播放设置" to PlaySettingsActivity::class.java,
-        "偏好设置" to PreferenceSettingsActivity::class.java,
-        "主题设置" to ThemeSettingsActivity::class.java,
+        "订阅源管理" to TvConfigManageActivity::class.java,
+        "播放设置" to TvPlaySettingsActivity::class.java,
+        "偏好设置" to TvPreferenceSettingsActivity::class.java,
+        "主题设置" to TvThemeSettingsActivity::class.java,
     )
     Column(
         modifier = Modifier.fillMaxSize().padding(horizontal = 32.dp, vertical = 24.dp),
