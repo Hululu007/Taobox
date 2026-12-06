@@ -1134,7 +1134,9 @@ class DetailViewModel : ViewModel(), TmdbPosterCache {
         synchronized(fallbackCandidates) { fallbackCandidates.firstOrNull { it.sourceKey == key } }
 
     fun switchSource(video: Movie.Video) {
-        val wasPlaying = switchSnapshot?.wasPlaying ?: _fullScreen.value
+        // 用 playSignal>0 判断"本页已起播过"（全屏/内嵌都算），不能用 _fullScreen——
+        // 内嵌模式在播放但 fullScreen=false，会导致换源后不自动续播、一直转圈。
+        val wasPlaying = switchSnapshot?.wasPlaying ?: (_playSignal.value > 0)
         stopPlaybackForSwitch()
         captureFallbackEpisode()
         detailRetryTarget = null
@@ -1142,8 +1144,9 @@ class DetailViewModel : ViewModel(), TmdbPosterCache {
         vodName = video.name ?: vodName
         vodPicture = video.pic ?: vodPicture
         resetEngineState(keepChips = true)
-        // 换源前正在播放 → 新源数据 Ready 后要自动续播，否则只显示"正在切换片源"转圈不播放
+        // 本页已起播过 → 新源数据 Ready 后要自动续播，否则只显示"正在切换片源"转圈不播放
         pendingAutoPlay = wasPlaying
+        com.github.avbox.osc.util.DiagLog.i("SRC", "switchSource to=${video.sourceKey} wasPlaying=$wasPlaying playSignal=${_playSignal.value} pendingAutoPlay=$pendingAutoPlay")
         loadDetail(video.id.orEmpty(), video.sourceKey.orEmpty())
     }
 
