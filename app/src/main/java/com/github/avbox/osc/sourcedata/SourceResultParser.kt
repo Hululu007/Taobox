@@ -255,12 +255,14 @@ class SourceResultParser(
                 xstream.ignoreUnknownElements()
                 // 安全加固：禁止 $ref 引用，白名单限定可反序列化的类型
                 xstream.setMode(XStream.NO_REFERENCES)
-                xstream.allowType(AbsSortXml::class.java)
-                xstream.allowType(MovieSort::class.java)
-                xstream.allowType(MovieSort.SortData::class.java)
-                xstream.allowType(MovieSort.SortFilter::class.java)
-                xstream.allowType(Movie::class.java)
-                xstream.allowType(Movie.Video::class.java)
+                xstream.allowTypes(arrayOf(
+                    AbsSortXml::class.java,
+                    MovieSort::class.java,
+                    MovieSort.SortData::class.java,
+                    MovieSort.SortFilter::class.java,
+                    Movie::class.java,
+                    Movie.Video::class.java,
+                ))
                 return xstream
             }
         }
@@ -273,9 +275,11 @@ class SourceResultParser(
                 xstream.ignoreUnknownElements()
                 // 安全加固：禁止 $ref 引用，白名单限定可反序列化的类型
                 xstream.setMode(XStream.NO_REFERENCES)
-                xstream.allowType(AbsXml::class.java)
-                xstream.allowType(Movie::class.java)
-                xstream.allowType(Movie.Video::class.java)
+                xstream.allowTypes(arrayOf(
+                    AbsXml::class.java,
+                    Movie::class.java,
+                    Movie.Video::class.java,
+                ))
                 return xstream
             }
         }
