@@ -3,7 +3,7 @@
 </div>
 
 <div align="center">
-  <img src="images/avbox.svg" width="120" alt="TaoBox"/>
+  <img src="images/taobox.png" width="120" alt="TaoBox"/>
   <br/>
 
 # TaoBox
