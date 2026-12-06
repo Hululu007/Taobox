@@ -181,6 +181,10 @@ class DetailActivity : BaseActivity(), PageHost {
                     vm.onFullScreenToggleRequested(true, playbackFacts())
                 }
             }
+            // 首次播放时 playMode 可能已是 Inline，但 container 此时才创建，
+            // 之前 LaunchedEffect(playMode) 里 setInlineMode 时 container 还是 null 没生效
+            // → 首次播放显示成全屏控件。创建后立即按当前模式同步一次。
+            applyPreviewModeForCurrentState()
         }
         return requireNotNull(playContainer) { "play container not created" }
     }
