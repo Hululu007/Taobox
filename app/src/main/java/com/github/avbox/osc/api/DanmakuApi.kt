@@ -373,7 +373,7 @@ class DanmakuApi {
                         } catch (th: Throwable) { -1 }
                         Triple(m, count, body)
                     }
-                }.awaitAll()
+                }.map { it.await() }
             }
             val winner = probes.filter { it.second > 0 }.maxByOrNull { it.second }
             if (winner == null) return null          // 所有版本都没弹幕：回退原逻辑（保持现状）
