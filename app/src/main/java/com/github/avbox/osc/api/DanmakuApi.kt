@@ -24,6 +24,7 @@ import java.io.IOException
 import java.net.URLEncoder
 import java.util.ArrayList
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
 import kotlin.coroutines.resume
@@ -62,12 +63,16 @@ class DanmakuApi {
         private val BUILTIN_CANDIDATES = arrayOf(
             "https://logvardanmu.konfan.cn/87654321",
         )
-        private val BUILTIN_TIMEOUT = TimeUnit.SECONDS.toMillis(20)
+        private val BUILTIN_TIMEOUT = TimeUnit.SECONDS.toMillis(35)
         private val BUILTIN_LIST_TIMEOUT = TimeUnit.SECONDS.toMillis(35)
         private const val BUILTIN_MAX_RETRY = 2
         private const val EPISODE_QUERY_NUMBER = 0
         private const val EPISODE_QUERY_EMPTY = 1
         private val searchSeq = AtomicInteger()
+
+        // 「同集多版本取弹幕最多」的缓存：剧名+baseUrl -> (集数 -> 最优 episodeId)
+        // 只缓存已确认 count>0 的结果，查不到不缓存，下轮播放还能重试
+        private val bestEpisodeCache = ConcurrentHashMap<String, MutableMap<Int, String>>()
 
         @JvmStatic
         fun canSearch(sourceBean: SourceBean?): Boolean {
@@ -243,6 +248,15 @@ class DanmakuApi {
             AppLog.i("echo-danmaku search result: match=${episodeMatch?.id} title=${episodeMatch?.title}")
             com.github.avbox.osc.util.DiagLog.i("DANMU", "search match id=${episodeMatch?.id} title=${episodeMatch?.title} ep=$simpleEpisode")
             if (episodeMatch != null && !TextUtils.isEmpty(episodeMatch.id)) {
+                // 同一集可能有多个版本（360/tencent/爱奇艺…），弹幕量差异巨大：
+                // 择优 = 遍历各版本同集 episodeId，取弹幕最多且 > 0 的那个；全部为空时回退首个命中
+                val best = try {
+                    pickBestEpisodeAndLoad(baseUrl, body, simpleName, episodeMatch, simpleEpisode, seq)
+                } catch (th: Throwable) {
+                    AppLog.e("echo-danmaku pick-best error: " + th.message)
+                    null
+                }
+                if (best != null) return best
                 return loadBuiltinComment(baseUrl, simpleName, simpleEpisode, episodeMatch, seq)
             }
             if (isSearchEpisodesMovieResult(body)) {
@@ -305,6 +319,109 @@ class DanmakuApi {
             }
             if (episodeMatch == null || TextUtils.isEmpty(episodeMatch.id)) return null
             return loadBuiltinComment(baseUrl, "", episode, episodeMatch, seq)
+        }
+
+        /**
+         * 同集多版本择优：
+         * 1. 先查缓存（剧名+baseUrl+集数 -> 已确认的最优 episodeId）
+         * 2. 缓存没有 -> 从搜索结果里把所有版本的同集 episodeId 收集出来（集数相同的 title 数字匹配）
+         * 3. 逐个请求 /comment/{id} 只看 count（同请求带 8s 超时，最多试 4 个版本）
+         * 4. count 最大且 > 0 的加载为弹幕；并写入缓存
+         * 5. 全部 0 / 出错 -> 返回 null，调用方回退原逻辑（首个命中版本）
+         */
+        private suspend fun pickBestEpisodeAndLoad(
+            baseUrl: String,
+            searchBody: String,
+            title: String,
+            firstMatch: EpisodeMatch,
+            episode: String,
+            seq: Int,
+        ): String? {
+            val target = extractNumber(episode)
+            if (target <= 0) return null            // 电影/无法定集数：不择优，走原逻辑
+            val cacheKey = baseUrl + "|" + title
+            val cached = bestEpisodeCache[cacheKey]?.get(target)
+            if (cached != null) {
+                AppLog.i("echo-danmaku pick-best cache hit: $cached")
+                return loadBuiltinComment(baseUrl, title, episode, EpisodeMatch(cached, "cached", target), seq)
+            }
+            val all = collectEpisodeCandidates(searchBody, target, firstMatch)
+            // 最多试 4 个版本：择优本身不该把播放卡太久
+            val candidates = LinkedHashMap<EpisodeMatch, Int>().apply {
+                for ((k, v) in all.entries.takeIf { it.size > 4 }?.take(4) ?: all.entries) put(k, v)
+            }
+            if (candidates.size <= 1) return null   // 只有一个版本：走原逻辑即可
+            var bestId: String? = null
+            var bestCount = 0
+            var bestMatch: EpisodeMatch? = null
+            val ids = candidates.keys
+            AppLog.i("echo-danmaku pick-best: ${ids.size} versions for ep $target of " + safeLog(title))
+            for ((match, _) in candidates) {
+                ensureCurrent(seq)
+                val count = try {
+                    commentCountOf(baseUrl, match, seq)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (th: Throwable) {
+                    -1                             // 网络失败/限流：当作无数据，继续试下一版本
+                }
+                AppLog.i("echo-danmaku pick-best id=${match.id} count=$count")
+                if (count > bestCount) {
+                    bestCount = count
+                    bestId = match.id
+                    bestMatch = match
+                }
+            }
+            val picked = bestMatch ?: return null
+            if (bestCount <= 0) return null         // 所有版本都没弹幕：回退原逻辑（保持现状）
+            bestEpisodeCache.computeIfAbsent(cacheKey) { ConcurrentHashMap<Int, String>() }[target] = picked.id
+            AppLog.i("echo-danmaku pick-best winner id=${picked.id} count=$bestCount (of ${ids.size})")
+            return loadBuiltinComment(baseUrl, title, episode, picked, seq)
+        }
+
+        /** 从搜索结果收集「同一集数」的所有版本候选：EpisodeMatch -> 其在 animes 里的顺序（越小越优先） */
+        private fun collectEpisodeCandidates(searchBody: String, target: Int, firstMatch: EpisodeMatch): LinkedHashMap<EpisodeMatch, Int> {
+            val out = LinkedHashMap<EpisodeMatch, Int>()
+            out[firstMatch] = 0
+            try {
+                val obj = JSONObject(searchBody)
+                var animes = obj.optJSONArray("animes")
+                if (animes == null) animes = obj.optJSONArray("anime")
+                if (animes == null) animes = obj.optJSONArray("data")
+                if (animes != null) {
+                    for (i in 0 until animes.length()) {
+                        val item = animes.optJSONObject(i) ?: continue
+                        val eps = item.optJSONArray("episodes") ?: continue
+                        for (j in 0 until eps.length()) {
+                            val e = eps.optJSONObject(j) ?: continue
+                            val id = firstString(e, "episodeId", "id")
+                            if (TextUtils.isEmpty(id) || id == firstMatch.id) continue
+                            val epTitle = firstString(e, "episodeTitle", "title", "name")
+                            val number = parseEpisodeNumber(firstString(e, "episodeNumber", "number", "sort"))
+                            val n = if (number > 0) number else extractNumber(epTitle)
+                            if (n == target) out[EpisodeMatch(id, epTitle, n)] = i
+                        }
+                    }
+                }
+            } catch (th: Throwable) {
+                AppLog.e("echo-danmaku collect candidates error: " + th.message)
+            }
+            return out
+        }
+
+        /** 轻量探测某版本弹幕数：只读 count，不做 XML 转换。失败返回 -1。 */
+        private suspend fun commentCountOf(baseUrl: String, match: EpisodeMatch, seq: Int): Int {
+            val url = baseUrl + "/api/v2/comment/" + match.id + "?format=json"
+            val body = try {
+                requestText(signedCall(url, null), seq)
+            } catch (e: IOException) {
+                throw e
+            }
+            return try {
+                JSONObject(body).optInt("count", -1)
+            } catch (th: Throwable) {
+                -1
+            }
         }
 
         private suspend fun loadBuiltinComment(baseUrl: String, title: String, episode: String, episodeMatch: EpisodeMatch, seq: Int): String? {
@@ -910,3 +1027,4 @@ class DanmakuApi {
         }
     }
 }
+
