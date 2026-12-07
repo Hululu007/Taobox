@@ -58,12 +58,13 @@ class DanmakuApi {
         private val TAG = DanmakuApi::class.java.simpleName
         // 默认走免签名公共弹幕 API（上游同款），开箱即用无需配置。
         // 弹弹play 官方 API 需 AppId/AppSecret 签名，仅在用户填了两项后作为候选。
-        private const val BUILTIN_API = "https://logvardanmu.konfan.cn/87654321"
-        private const val DDP_API = "https://api.dandanplay.net"
+        // 内置弹幕源：目前无可用的公共免签名源。
+        // 已下线的历史候选：logvardanmu.konfan.cn（search 持续 524）、
+        // api.dandanplay.net（需 AppId+Secret 签名，无签名直接 403）。
+        // 留空表示必须由用户在「弹幕设置」里填写接口地址，不再内置任何实例。
+        private const val BUILTIN_API = ""
 
-        private val BUILTIN_CANDIDATES = arrayOf(
-            "https://logvardanmu.konfan.cn/87654321",
-        )
+        private val BUILTIN_CANDIDATES = arrayOf<String>()
         private val BUILTIN_TIMEOUT = TimeUnit.SECONDS.toMillis(35)
         private val BUILTIN_LIST_TIMEOUT = TimeUnit.SECONDS.toMillis(35)
         private const val BUILTIN_MAX_RETRY = 2
@@ -191,6 +192,7 @@ class DanmakuApi {
 
         private suspend fun searchBuiltinList(apiUrl: String, name: String?, seq: Int): List<DanmuSearchResult> {
             val bases = if (apiUrl == BUILTIN_API || apiUrl.isBlank()) BUILTIN_CANDIDATES else arrayOf(apiUrl)
+            if (bases.isEmpty()) return emptyList()
             val simpleName = Trans.t2s(name ?: "") ?: ""
             for (base in bases) {
                 val baseUrl = normalizeBaseUrl(base)
@@ -545,12 +547,7 @@ class DanmakuApi {
         }
 
         private fun getApiUrl(): String {
-            if (isUseDefault()) {
-                // 弹弹play 需填 AppId+AppSecret 才生效；没填则走免签名公共 API（其他 API 不填也能用）
-                val appId = DanmuSettingsState.appId.trim()
-                val secret = DanmuSettingsState.appSecret.trim()
-                return if (appId.isNotEmpty() && secret.isNotEmpty()) DDP_API else BUILTIN_API
-            }
+            // 用户自定义地址优先；否则用配置文件的弹幕地址；都没有则空串（无内置源）
             val custom = KV.get(KVKeys.DANMU_API, "")
             if (!TextUtils.isEmpty(custom)) return custom.trim { it <= ' ' }
             val config = ApiConfig.get().getDanmaku().trim { it <= ' ' }
@@ -567,11 +564,17 @@ class DanmakuApi {
                 emptyList()
             }
             if (custom.isNotEmpty()) return custom
-            // 自定义 API 失败或返回空，回退内置接口
+            // 自定义 API 失败或返回空：回退内置接口（若没有配置任何地址则直接提示）
+            val builtin = BUILTIN_CANDIDATES.firstOrNull { it.isNotEmpty() }
+            if (builtin == null) {
+                AppLog.i("echo-danmaku no builtin source configured")
+                com.github.avbox.osc.util.DiagLog.i("DANMU", "no builtin source configured")
+                throw DanmakuException(str(R.string.danmu_search_api_empty))
+            }
             AppLog.i("echo-danmaku fallback to builtin")
             com.github.avbox.osc.util.DiagLog.i("DANMU", "fallback to builtin")
             return try {
-                searchBuiltinList(BUILTIN_API, name, AtomicInteger().incrementAndGet())
+                searchBuiltinList(builtin, name, AtomicInteger().incrementAndGet())
             } catch (t: Throwable) {
                 AppLog.e("DanmakuApi builtin", t)
                 emptyList()
