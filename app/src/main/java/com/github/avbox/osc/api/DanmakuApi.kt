@@ -31,6 +31,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -351,32 +352,41 @@ class DanmakuApi {
                 for ((k, v) in all.entries.takeIf { it.size > 4 }?.take(4) ?: all.entries) put(k, v)
             }
             if (candidates.size <= 1) return null   // 只有一个版本：走原逻辑即可
-            var bestId: String? = null
-            var bestCount = 0
-            var bestMatch: EpisodeMatch? = null
             val ids = candidates.keys
             AppLog.i("echo-danmaku pick-best: ${ids.size} versions for ep $target of " + safeLog(title))
-            for ((match, _) in candidates) {
-                ensureCurrent(seq)
-                val count = try {
-                    commentCountOf(baseUrl, match, seq)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (th: Throwable) {
-                    -1                             // 网络失败/限流：当作无数据，继续试下一版本
-                }
-                AppLog.i("echo-danmaku pick-best id=${match.id} count=$count")
-                if (count > bestCount) {
-                    bestCount = count
-                    bestId = match.id
-                    bestMatch = match
-                }
+            // 并行探测各版本（网络耗时从 N×5s 降到 ~5s），并保留原始 body 供 winner 直接转换
+            val probes = withContext(Dispatchers.IO) {
+                ids.map { m ->
+                    async {
+                        ensureCurrent(seq)
+                        val body = try {
+                            commentBodyOf(baseUrl, m, seq)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (th: Throwable) {
+                            null                    // 网络失败/限流：当作无数据
+                        }
+                        val count = if (body.isNullOrEmpty()) -1 else try {
+                            JSONObject(body).optInt("count", -1)
+                        } catch (th: Throwable) { -1 }
+                        Triple(m, count, body)
+                    }
+                }.awaitAll()
             }
-            val picked = bestMatch ?: return null
-            if (bestCount <= 0) return null         // 所有版本都没弹幕：回退原逻辑（保持现状）
+            val winner = probes.filter { it.second > 0 }.maxByOrNull { it.second }
+            if (winner == null) return null          // 所有版本都没弹幕：回退原逻辑（保持现状）
+            val picked = winner.first
+            val body = winner.third ?: return null
             bestEpisodeCache.computeIfAbsent(cacheKey) { ConcurrentHashMap<Int, String>() }[target] = picked.id
-            AppLog.i("echo-danmaku pick-best winner id=${picked.id} count=$bestCount (of ${ids.size})")
-            return loadBuiltinComment(baseUrl, title, episode, picked, seq)
+            AppLog.i("echo-danmaku pick-best winner id=${picked.id} count=${winner.second} (of ${ids.size})")
+            // 复用已下载的 body 直接转 XML，省掉 winner 的二次完整请求
+            val xml = try {
+                commentJsonToXml(body)
+            } catch (th: Throwable) {
+                AppLog.e("echo-danmaku pick-best xml error: " + th.message)
+                return null
+            }
+            return xml.ifEmpty { null }
         }
 
         /** 从搜索结果收集「同一集数」的所有版本候选：EpisodeMatch -> 其在 animes 里的顺序（越小越优先） */
@@ -409,19 +419,10 @@ class DanmakuApi {
             return out
         }
 
-        /** 轻量探测某版本弹幕数：只读 count，不做 XML 转换。失败返回 -1。 */
-        private suspend fun commentCountOf(baseUrl: String, match: EpisodeMatch, seq: Int): Int {
+        /** 拉取某版本弹幕原始 body（winner 可直接复用转 XML，避免二次请求） */
+        private suspend fun commentBodyOf(baseUrl: String, match: EpisodeMatch, seq: Int): String {
             val url = baseUrl + "/api/v2/comment/" + match.id + "?format=json"
-            val body = try {
-                requestText(signedCall(url, null), seq)
-            } catch (e: IOException) {
-                throw e
-            }
-            return try {
-                JSONObject(body).optInt("count", -1)
-            } catch (th: Throwable) {
-                -1
-            }
+            return requestText(signedCall(url, null), seq)
         }
 
         private suspend fun loadBuiltinComment(baseUrl: String, title: String, episode: String, episodeMatch: EpisodeMatch, seq: Int): String? {
