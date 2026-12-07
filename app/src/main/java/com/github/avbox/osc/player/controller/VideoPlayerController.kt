@@ -440,6 +440,15 @@ class VideoPlayerController(
         progressTicking = false
     }
 
+    /** 视图 reparent（内嵌↔全屏切换）后进度 tick 链可能已断，播放中则重启。 */
+    internal fun ensureProgressTicking() {
+        if (progressTicking) return
+        val view = videoView ?: return
+        if (state.dragging) return
+        if (view.isPlaying != true) return
+        startProgress()
+    }
+
     internal fun updateSeekUiHint(curr: Int, seekTo: Int) {
         state.updateSeekHintForward(seekTo > curr)
         state.updateSeekHintText(PlayerUtils.stringForTime(seekTo))

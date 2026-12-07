@@ -178,6 +178,16 @@ class PlayContainer(activity: Activity) : FrameLayout(activity), CustomAdapt, Pl
                 view.resume()
             }
         }
+        // 内嵌↔全屏切换导致播放器 reparent，进度 tick 链可能在切换瞬间断裂
+        // （onProgressTick 见 isPlaying=false 就停止循环，且不会自动重启）。
+        // 正在播放时主动恢复，避免进度条冻结到暂停/继续才动。
+        if (view?.isPlaying == true) playerController?.ensureProgressTicking()
+    }
+
+    /** Compose 播放器在两个 AndroidView（内嵌/全屏）间 reparent 后调用，恢复进度 tick。 */
+    fun hostResumedForLayout() {
+        val view = kernelView ?: return
+        if (view.isPlaying) playerController?.ensureProgressTicking()
     }
 
     private fun rebuildRenderViewAfterBackground() {

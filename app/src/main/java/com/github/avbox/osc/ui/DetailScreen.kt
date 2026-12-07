@@ -489,6 +489,7 @@ fun DetailScreen(activity: DetailActivity, vm: DetailViewModel) {
                         com.github.avbox.osc.ui.components.RegisterOverlayBlurSuppression()
                         AndroidView(
                             factory = { playerContainer },
+                            update = { playerContainer.hostResumedForLayout() },
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
@@ -503,6 +504,7 @@ fun DetailScreen(activity: DetailActivity, vm: DetailViewModel) {
                         com.github.avbox.osc.ui.components.RegisterOverlayBlurSuppression()
                         AndroidView(
                             factory = { playerContainer },
+                            update = { playerContainer.hostResumedForLayout() },
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
