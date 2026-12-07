@@ -253,6 +253,8 @@ class DanmakuApi {
                 // 择优 = 遍历各版本同集 episodeId，取弹幕最多且 > 0 的那个；全部为空时回退首个命中
                 val best = try {
                     pickBestEpisodeAndLoad(baseUrl, body, simpleName, episodeMatch, simpleEpisode, seq)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (th: Throwable) {
                     AppLog.e("echo-danmaku pick-best error: " + th.message)
                     null
