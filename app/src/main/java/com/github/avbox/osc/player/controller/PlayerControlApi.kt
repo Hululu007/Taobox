@@ -12,6 +12,10 @@ import java.util.HashMap
 
 interface PlayerControlApi {
 
+    /** 视图 reparent 后恢复进度 tick（实现类覆写；默认空实现兼容其它实现） */
+    fun ensureProgressTicking() {
+    }
+
     fun setKernelProvider(view: PlayerKernelView?) {
     }
 

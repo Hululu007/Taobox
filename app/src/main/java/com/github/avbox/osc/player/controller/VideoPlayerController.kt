@@ -441,7 +441,7 @@ class VideoPlayerController(
     }
 
     /** 视图 reparent（内嵌↔全屏切换）后进度 tick 链可能已断，播放中则重启。 */
-    internal fun ensureProgressTicking() {
+    override fun ensureProgressTicking() {
         if (progressTicking) return
         val view = videoView ?: return
         if (state.dragging) return

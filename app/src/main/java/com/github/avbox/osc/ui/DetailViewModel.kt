@@ -464,6 +464,8 @@ class DetailViewModel : ViewModel(), TmdbPosterCache {
     }
 
     private var pendingAutoPlay = false
+    /** 区分本次 autoPlay 是换源续播(true) 还是首次外部跳进详情(false) */
+    private var autoPlayFromSourceSwitch = false
 
     /** AI 生成的一句话看点，供详情页展示。 */
     private val _aiSummary = MutableStateFlow<String?>(null)
@@ -487,6 +489,7 @@ class DetailViewModel : ViewModel(), TmdbPosterCache {
     private fun parseTarget(intent: Intent?): DetailNavStack.Target? {
         val bundle = intent?.extras ?: return null
         pendingAutoPlay = bundle.getBoolean("taobox.autoPlay", false)
+        autoPlayFromSourceSwitch = false
         return DetailNavStack.Target(
             vodId = bundle.getString("id", "").orEmpty(),
             sourceKey = bundle.getString("sourceKey", "").orEmpty(),
@@ -850,12 +853,21 @@ class DetailViewModel : ViewModel(), TmdbPosterCache {
                 _pageState.value = PageState.Ready
                 bumpRevision()
                 loadAiSummary(info)
-                if (pendingAutoPlay && !playingList.isNullOrEmpty()) {
+                if (pendingAutoPlay) {
+                    val fromSwitch = autoPlayFromSourceSwitch
                     pendingAutoPlay = false
-                    // SwitchRollback 策略：起播但不改播放模式（enterFullScreen=false、不设 Inline），
-                    // _playMode 保持换源前的值 → 全屏换源仍是全屏，内嵌换源仍是内嵌。
-                    com.github.avbox.osc.util.DiagLog.i("SRC", "autoPlay after detail ready playMode=${_playMode.value}")
-                    applyPlaybackEntry(DetailPlaybackEntry.SwitchRollback, resumable = true)
+                    autoPlayFromSourceSwitch = false
+                    if (fromSwitch) {
+                        // 换源/自动换源续播：SwitchRollback 起播但不改播放模式
+                        // （enterFullScreen=false、不设 Inline），_playMode 保持换源前的值。
+                        com.github.avbox.osc.util.DiagLog.i("SRC", "autoPlay after detail ready playMode=${_playMode.value}")
+                        applyPlaybackEntry(DetailPlaybackEntry.SwitchRollback, resumable = true)
+                    } else {
+                        // 首次从外部跳进详情（历史/搜索/首页点播放）：走原播放入口，
+                        // 不依赖 playingList（播放流程自己会加载线路），否则历史播放按钮失效。
+                        com.github.avbox.osc.util.DiagLog.i("PLAY", "autoPlay first entry -> onPlayRequested(Episode)")
+                        onPlayRequested(DetailPlaybackEntry.Episode)
+                    }
                 }
                 if (playingList.isNullOrEmpty()) {
                     if (retryDetailOnce("no-line")) return@launch
@@ -1148,6 +1160,7 @@ class DetailViewModel : ViewModel(), TmdbPosterCache {
         resetEngineState(keepChips = true)
         // 本页已起播过 → 新源数据 Ready 后要自动续播，否则只显示"正在切换片源"转圈不播放
         pendingAutoPlay = wasPlaying
+        autoPlayFromSourceSwitch = true
         com.github.avbox.osc.util.DiagLog.i("SRC", "switchSource to=${video.sourceKey} wasPlaying=$wasPlaying playSignal=${_playSignal.value} pendingAutoPlay=$pendingAutoPlay")
         loadDetail(video.id.orEmpty(), video.sourceKey.orEmpty())
     }
@@ -1212,6 +1225,7 @@ class DetailViewModel : ViewModel(), TmdbPosterCache {
         // 自动换源（线路耗尽）是播放中触发的，新源 Ready 后要自动续播，
         // 否则只显示"正在切换片源"转圈不播放。
         pendingAutoPlay = true
+        autoPlayFromSourceSwitch = true
         fallbackKeepCurrentDetail = fromLinesExhausted && vodInfo != null && !vodInfo?.seriesMap.isNullOrEmpty()
         captureFallbackEpisode()
         searchTitle = title
