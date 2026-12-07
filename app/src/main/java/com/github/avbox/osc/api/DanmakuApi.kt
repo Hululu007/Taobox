@@ -31,7 +31,6 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -71,6 +70,7 @@ class DanmakuApi {
         private const val EPISODE_QUERY_NUMBER = 0
         private const val EPISODE_QUERY_EMPTY = 1
         private val searchSeq = AtomicInteger()
+                        private val COUNT_RE = Regex(""""count"\s*:\s*(\d+)""")
 
         // 「同集多版本取弹幕最多」的缓存：剧名+baseUrl -> (集数 -> 最优 episodeId)
         // 只缓存已确认 count>0 的结果，查不到不缓存，下轮播放还能重试
@@ -348,44 +348,63 @@ class DanmakuApi {
             val cached = bestEpisodeCache[cacheKey]?.get(target)
             if (cached != null) {
                 AppLog.i("echo-danmaku pick-best cache hit: $cached")
-                return loadBuiltinComment(baseUrl, title, episode, EpisodeMatch(cached, "cached", target), seq)
+                // 已知最优 id：直接流式拉取并转 XML（count=0 会立刻断开）
+                val body = try {
+                    commentBodyOf(baseUrl, EpisodeMatch(cached, "cached", target), seq)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (th: Throwable) {
+                    AppLog.i("echo-danmaku pick-best cache load failed: " + th.message)
+                    return null
+                }
+                val xml = try {
+                    commentJsonToXml(body)
+                } catch (th: Throwable) {
+                    AppLog.e("echo-danmaku pick-best cache xml error: " + th.message)
+                    return null
+                }
+                return xml.ifEmpty { null }
             }
             val all = collectEpisodeCandidates(searchBody, target, firstMatch)
-            // 最多试 4 个版本：择优本身不该把播放卡太久
-            val candidates = LinkedHashMap<EpisodeMatch, Int>().apply {
-                for ((k, v) in all.entries.takeIf { it.size > 4 }?.take(4) ?: all.entries) put(k, v)
-            }
-            if (candidates.size <= 1) return null   // 只有一个版本：走原逻辑即可
-            val ids = candidates.keys
+            if (all.size <= 1) return null        // 只有一个版本：走原逻辑即可
+            val ids = all.keys
             AppLog.i("echo-danmaku pick-best: ${ids.size} versions for ep $target of " + safeLog(title))
-            // 并行探测各版本（网络耗时从 N×5s 降到 ~5s），并保留原始 body 供 winner 直接转换
-            val probes = withContext(Dispatchers.IO) {
-                ids.map { m ->
-                    async {
-                        ensureCurrent(seq)
-                        val body = try {
-                            commentBodyOf(baseUrl, m, seq)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (th: Throwable) {
-                            null                    // 网络失败/限流：当作无数据
-                        }
-                        val count = if (body.isNullOrEmpty()) -1 else try {
-                            JSONObject(body).optInt("count", -1)
-                        } catch (th: Throwable) { -1 }
-                        Triple(m, count, body)
-                    }
-                }.map { it.await() }
+            // 顺序探测，每个版本最多试 2 个（首命中优先）：
+            // 服务端拉全量弹幕本身就慢（十几秒起），并行拉 4 个版本反而更慢，
+            // 所以改成「首个命中先试，确实没弹幕/失败才换下一个版本」。
+            var bestCount = 0
+            var bestBody: String? = null
+            var bestId: String? = null
+            var tried = 0
+            for (m in ids) {
+                if (tried >= 3) break              // 最多换 2 次，避免拖太久
+                ensureCurrent(seq)
+                tried++
+                val body = try {
+                    commentBodyOf(baseUrl, m, seq)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (th: Throwable) {
+                    AppLog.i("echo-danmaku pick-best id=${m.id} failed: " + th.message)
+                    continue
+                }
+                val count = try {
+                    JSONObject(body).optInt("count", -1)
+                } catch (th: Throwable) { -1 }
+                AppLog.i("echo-danmaku pick-best id=${m.id} count=$count")
+                if (count > bestCount) {
+                    bestCount = count
+                    bestBody = body
+                    bestId = m.id
+                }
+                if (count > 0) break              // 命中即用，不追求"最多"，够快最重要
             }
-            val winner = probes.filter { it.second > 0 }.maxByOrNull { it.second }
-            if (winner == null) return null          // 所有版本都没弹幕：回退原逻辑（保持现状）
-            val picked = winner.first
-            val body = winner.third ?: return null
-            bestEpisodeCache.computeIfAbsent(cacheKey) { ConcurrentHashMap<Int, String>() }[target] = picked.id
-            AppLog.i("echo-danmaku pick-best winner id=${picked.id} count=${winner.second} (of ${ids.size})")
+            if (bestId == null || bestCount <= 0) return null   // 没弹幕：回退原逻辑
+            bestEpisodeCache.computeIfAbsent(cacheKey) { ConcurrentHashMap<Int, String>() }[target] = bestId
+            AppLog.i("echo-danmaku pick-best winner id=$bestId count=$bestCount")
             // 复用已下载的 body 直接转 XML，省掉 winner 的二次完整请求
             val xml = try {
-                commentJsonToXml(body)
+                commentJsonToXml(bestBody ?: return null)
             } catch (th: Throwable) {
                 AppLog.e("echo-danmaku pick-best xml error: " + th.message)
                 return null
@@ -423,10 +442,41 @@ class DanmakuApi {
             return out
         }
 
-        /** 拉取某版本弹幕原始 body（winner 可直接复用转 XML，避免二次请求） */
+        /**
+         * 拉取某版本弹幕原始 body，但采用「流式读头部」：
+         * count 字段在 JSON 最前面，count=0 说明该集没有弹幕，此时立刻断开连接，
+         * 不必等服务端把（可能几十 MB 的）空弹幕体发完；count>0 则继续读完整包，
+         * 返回的 body 可直接转 XML，省掉 winner 的二次请求。
+         */
         private suspend fun commentBodyOf(baseUrl: String, match: EpisodeMatch, seq: Int): String {
             val url = baseUrl + "/api/v2/comment/" + match.id + "?format=json"
-            return requestText(signedCall(url, null), seq)
+            val response = awaitResponse(signedCall(url, null), seq)
+            response.use {
+                ensureCurrent(seq)
+                if (!it.isSuccessful) throw IOException("HTTP " + it.code)
+                val source = it.body.source()
+                val head = ByteArray(320)
+                var read = 0
+                var count = -1
+                while (read < head.size) {
+                    val n = source.read(head, read, head.size - read)
+                    if (n == -1) break
+                    read += n
+                    val txt = String(head, 0, read, Charsets.UTF_8)
+                    val m = COUNT_RE.find(txt)
+                    if (m != null) {
+                        count = m.groupValues[1].toIntOrNull() ?: -1
+                        break
+                    }
+                }
+                if (count == 0) {
+                    // 无弹幕：立刻掐断，别等服务端发完
+                    try { source.close() } catch (th: Throwable) { }
+                    return "{\"count\":0,\"comments\":[]}"
+                }
+                val rest = try { source.readByteArray() } catch (th: Throwable) { ByteArray(0) }
+                return String(head, 0, read, Charsets.UTF_8) + String(rest, Charsets.UTF_8)
+            }
         }
 
         private suspend fun loadBuiltinComment(baseUrl: String, title: String, episode: String, episodeMatch: EpisodeMatch, seq: Int): String? {
