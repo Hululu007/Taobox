@@ -112,25 +112,46 @@ object AiAssistant {
         projectCache?.let { cached ->
             if (now - projectCacheAt < PROJECT_CACHE_MS) return@withContext cached
         }
-        // 从 GitHub 拉取仓库 README 和 SKILL.md，让 AI 理解项目但不外泄技术细节
-        val base = "https://raw.githubusercontent.com/ShanguiL/AVBox/main/"
-        val files = listOf("README.md", "skill/SKILL.md", "skill/avbox-mobile-ui-spec.md")
+        // 服务端中转：服务端持 GitHub token 读私有仓库文档，App 无 token。
+        // 关键：必须带短超时——danmu 域名经常 30s+ 超时，无超时的 readText 会
+        // 卡死整个 AI 对话导致「不可用」。5s 超时失败即返回，不影响对话。
         val sb = StringBuilder()
-        var anyOk = false
-        for (f in files) {
-            try {
-                val url = base + f
-                val text = java.net.URL(url).readText()
-                sb.append("\n=== ").append(f).append(" ===\n").append(text.take(3000))
-                anyOk = true
-            } catch (_: Exception) {}
+        try {
+            val client = okhttp3.OkHttpClient.Builder()
+                .connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
+                .readTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
+                .callTimeout(6, java.util.concurrent.TimeUnit.SECONDS)
+                .build()
+            val req = okhttp3.Request.Builder()
+                .url("https://danmu.siyue.dpdns.org/api/knowledge")
+                .get().build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    val obj = org.json.JSONObject(resp.body?.string().orEmpty())
+                    if (obj.optBoolean("ok", false)) {
+                        obj.optJSONObject("files")?.let { files ->
+                            val keys = files.keys()
+                            while (keys.hasNext()) {
+                                val name = keys.next()
+                                val content = files.optString(name, "")
+                                if (content.isNotEmpty()) {
+                                    sb.append("\n=== ").append(name).append(" ===\n").append(content.take(3000))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            AppLog.i("AiAssistant knowledge api fail, fallback")
         }
-        if (anyOk || sb.isNotEmpty()) {
+        if (sb.isNotEmpty()) {
             projectCache = sb.toString()
             projectCacheAt = now
+            return@withContext sb.toString()
         }
-        // 全部失败：退回缓存（哪怕过期）；首次且全失败则空
-        projectCache ?: sb.toString()
+        // 接口失败：退回缓存（哪怕过期）；首次且全失败则空
+        projectCache ?: ""
     }
 
     private val DEFAULT_DOC = """
