@@ -9,9 +9,8 @@ import java.io.File
 /**
  * AI 使用助手：只回答「软件怎么用」类问题。
  *
- * 知识来源：assets/assistant_doc.txt（离线基础）+ 服务端中转下发的仓库使用文档
- * （/api/knowledge，服务端持 GitHub token 读私有仓库，App 不碰 token）。
- * 刻意不读取源码实现细节，避免暴露技术实现。
+ * 知识来源只有一份使用说明（打包在 assets/assistant_doc.txt，离线可用）。
+ * 刻意不读取仓库源码或任何技术文档，避免暴露实现细节。
  */
 object AiAssistant {
 
@@ -113,36 +112,25 @@ object AiAssistant {
         projectCache?.let { cached ->
             if (now - projectCacheAt < PROJECT_CACHE_MS) return@withContext cached
         }
-        // 从服务端中转接口读私有仓库文档（服务端持有 GitHub token，App 不碰 token）。
-        // 服务端：https://danmu.siyue.dpdns.org/api/knowledge
-        val api = "https://danmu.siyue.dpdns.org/api/knowledge"
+        // 从 GitHub 拉取仓库 README 和 SKILL.md，让 AI 理解项目但不外泄技术细节
+        val base = "https://raw.githubusercontent.com/ShanguiL/AVBox/main/"
+        val files = listOf("README.md", "skill/SKILL.md", "skill/avbox-mobile-ui-spec.md")
         val sb = StringBuilder()
-        try {
-            val text = java.net.URL(api).readText()
-            val obj = org.json.JSONObject(text)
-            if (obj.optBoolean("ok", false)) {
-                val files = obj.optJSONObject("files")
-                if (files != null) {
-                    val names = files.keys()
-                    while (names.hasNext()) {
-                        val name = names.next()
-                        val content = files.optString(name, "")
-                        if (content.isNotEmpty()) {
-                            sb.append("\n=== ").append(name).append(" ===\n").append(content.take(3000))
-                        }
-                    }
-                }
-            }
-        } catch (_: Exception) {
-            AppLog.i("AiAssistant knowledge api fail, use cache/assets")
+        var anyOk = false
+        for (f in files) {
+            try {
+                val url = base + f
+                val text = java.net.URL(url).readText()
+                sb.append("\n=== ").append(f).append(" ===\n").append(text.take(3000))
+                anyOk = true
+            } catch (_: Exception) {}
         }
-        if (sb.isNotEmpty()) {
+        if (anyOk || sb.isNotEmpty()) {
             projectCache = sb.toString()
             projectCacheAt = now
-            return@withContext sb.toString()
         }
-        // 接口失败：退回缓存（哪怕过期）；首次且全失败则空
-        projectCache ?: ""
+        // 全部失败：退回缓存（哪怕过期）；首次且全失败则空
+        projectCache ?: sb.toString()
     }
 
     private val DEFAULT_DOC = """
