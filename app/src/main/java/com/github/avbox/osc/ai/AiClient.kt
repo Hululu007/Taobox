@@ -99,7 +99,7 @@ object AiClient {
                         ?.optString("content")
                         ?.trim()
                 }
-            }.onFailure { AppLog.e("AiClient", it) }.getOrNull()
+            }.onFailure { AppLog.i("echo-ai err: ${it.message?.take(80)}") }.getOrNull()
         }
     }
 
@@ -151,7 +151,7 @@ object AiClient {
                         ?.optString("content")
                         ?.trim()
                 }
-            }.onFailure { AppLog.e("AiClient", it) }.getOrNull()
+            }.onFailure { AppLog.i("echo-ai err: ${it.message?.take(80)}") }.getOrNull()
         }
     }
 
@@ -191,6 +191,8 @@ object AiClient {
     ): String? {
         val c = config()
         if (!c.enabled || c.baseUrl.isEmpty() || c.model.isEmpty()) return null
+        // 图片识别比纯文字慢得多（实测整屏截图 30s+），单独放宽超时到 60s
+        val imageTimeout = c.timeoutSec.coerceAtLeast(60)
         return withContext(Dispatchers.IO) {
             runCatching {
                 val messages = JSONArray()
@@ -240,10 +242,10 @@ object AiClient {
                     .header("Content-Type", "application/json")
                     .post(body.toString().toRequestBody("application/json".toMediaType()))
                     .build()
-                client(c.timeoutSec).newCall(req).execute().use { resp ->
+                client(imageTimeout).newCall(req).execute().use { resp ->
                     val text = resp.body?.string().orEmpty()
                     if (!resp.isSuccessful) {
-                        AppLog.e("AiClient", "http ${resp.code}: ${text.take(200)}", null)
+                        AppLog.i("echo-ai http ${resp.code}: ${text.take(200)}")
                         return@runCatching null
                     }
                     val root = JSONObject(text)
@@ -253,7 +255,7 @@ object AiClient {
                     if (!answer.isNullOrBlank()) return@use answer
                     choices?.optJSONObject(0)?.optJSONObject("message")?.optString("reasoning_content")?.trim()
                 }
-            }.onFailure { AppLog.e("AiClient", it) }.getOrNull()
+            }.onFailure { AppLog.i("echo-ai err: ${it.message?.take(80)}") }.getOrNull()
         }
     }
 
