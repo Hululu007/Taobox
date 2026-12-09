@@ -93,11 +93,11 @@ object AiClient {
                         return@runCatching null
                     }
                     val obj = JSONObject(text)
-                    obj.optJSONArray("choices")
-                        ?.optJSONObject(0)
-                        ?.optJSONObject("message")
-                        ?.optString("content")
-                        ?.trim()
+                    val msg = obj.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
+                    val answer = msg?.optString("content")?.trim()
+                    if (!answer.isNullOrBlank()) answer
+                    else msg?.optString("reasoning_content")?.trim()?.takeIf { it.isNotBlank() }
+                        ?: msg?.optString("reasoning")?.trim()
                 }
             }.onFailure { AppLog.i("echo-ai err: ${it.message?.take(80)}") }.getOrNull()
         }
@@ -147,11 +147,13 @@ object AiClient {
                         AppLog.i("echo-ai http ${resp.code}: ${text.take(200)}")
                         return@runCatching null
                     }
-                    JSONObject(text).optJSONArray("choices")
+                    val msg = JSONObject(text).optJSONArray("choices")
                         ?.optJSONObject(0)
                         ?.optJSONObject("message")
-                        ?.optString("content")
-                        ?.trim()
+                    val answer = msg?.optString("content")?.trim()
+                    if (!answer.isNullOrBlank()) answer
+                    else msg?.optString("reasoning_content")?.trim()?.takeIf { it.isNotBlank() }
+                        ?: msg?.optString("reasoning")?.trim()
                 }
             }.onFailure { AppLog.i("echo-ai err: ${it.message?.take(80)}") }.getOrNull()
         }
@@ -253,9 +255,12 @@ object AiClient {
                     val root = JSONObject(text)
                     val choices = root.optJSONArray("choices")
                     val answer = choices?.optJSONObject(0)?.optJSONObject("message")?.optString("content")?.trim()
-                    // 部分模型把思考结果放在 reasoning_content，正文在 content
+                    // 部分模型（如 sensenova）把正文放在 reasoning / reasoning_content，content 可能为空
                     if (!answer.isNullOrBlank()) return@use answer
-                    choices?.optJSONObject(0)?.optJSONObject("message")?.optString("reasoning_content")?.trim()
+                    val msg = choices?.optJSONObject(0)?.optJSONObject("message")
+                    msg?.optString("reasoning_content")?.trim()
+                        ?.takeIf { it.isNotBlank() }
+                        ?: msg?.optString("reasoning")?.trim()
                 }
             }.onFailure { AppLog.i("echo-ai err: ${it.message?.take(80)}") }.getOrNull()
         }

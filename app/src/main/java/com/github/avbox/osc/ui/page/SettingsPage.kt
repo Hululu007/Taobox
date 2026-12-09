@@ -295,7 +295,7 @@ fun SettingsPage(
                         )
                     }
                 }
-                SettingsCard(SettingsCardPosition.LAST) {
+                SettingsCard(if (com.github.avbox.osc.util.DiagLog.isEnabled()) SettingsCardPosition.MIDDLE else SettingsCardPosition.LAST) {
                     val uiConfig = UiSettingsState.config
                     SettingsOptionMenuRow(
                         title = "DOH",
@@ -316,12 +316,14 @@ fun SettingsPage(
                             Toast.makeText(context, "已切换 DNS，立即生效", Toast.LENGTH_SHORT).show()
                         },
                     )
-                    // 导出日志：仅当 AI 助手页的日志开关打开时显示（默认隐藏）
-                    if (com.github.avbox.osc.util.DiagLog.isEnabled()) {
+                }
+                // 导出日志：单独一张卡片，仅当 AI 助手页的日志开关打开时显示（默认隐藏）
+                if (com.github.avbox.osc.util.DiagLog.isEnabled()) {
+                    SettingsCard(SettingsCardPosition.LAST) {
                         SettingsRow(
                             title = "导出日志",
                             subtitle = "分享 diag.log 用于排查问题",
-                            iconRes = R.drawable.ic_settings_api,
+                            iconRes = R.drawable.ic_export_log,
                             onClick = {
                                 val logFile = java.io.File(context.getExternalFilesDir(null), "diag.log")
                                 if (!logFile.exists() || logFile.length() == 0L) {
