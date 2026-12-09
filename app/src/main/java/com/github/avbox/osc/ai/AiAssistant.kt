@@ -73,7 +73,7 @@ object AiAssistant {
         messages.addAll(history.dropLast(1).takeLast(8))
         messages.add(Message("user", question))
         val reply = AiClient.chatWithHistory(messages, system, 700)
-        AppLog.i("AiAssistant reply=${reply?.take(50)}")
+        AppLog.i("echo-ai reply=${reply?.take(50)}")
         if (reply != null) addAssistant(reply)
         return reply
     }
@@ -142,15 +142,17 @@ object AiAssistant {
                     }
                 }
             }
-        } catch (_: Exception) {
-            AppLog.i("AiAssistant knowledge api fail, fallback")
+        } catch (e: Exception) {
+            AppLog.i("echo-ai knowledge api error: ${e.message?.take(60)}")
         }
         if (sb.isNotEmpty()) {
             projectCache = sb.toString()
             projectCacheAt = now
+            AppLog.i("echo-ai knowledge loaded len=${sb.length}")
             return@withContext sb.toString()
         }
         // 接口失败：退回缓存（哪怕过期）；首次且全失败则空
+        AppLog.i("echo-ai knowledge api fail, cache=${projectCache?.length ?: 0}")
         projectCache ?: ""
     }
 
