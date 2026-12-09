@@ -144,8 +144,26 @@ fun AiAssistantPage(contentPadding: androidx.compose.foundation.layout.PaddingVa
                     val base64 = withContext(Dispatchers.IO) {
                         runCatching {
                             context.contentResolver.openInputStream(imageUri)?.use { input ->
-                                val bytes = input.readBytes()
-                                android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+                                // 统一压缩：相册原图可能几 MB，直接 base64 上传会超时/超限。
+                                // 最大边 1280、JPEG 85，base64 降到几百 KB，模型识别足够。
+                                val raw = android.graphics.BitmapFactory.decodeStream(input)
+                                if (raw != null) {
+                                    val maxSide = 1280
+                                    val scale = (maxSide.toFloat() / maxOf(raw.width, raw.height)).coerceAtMost(1f)
+                                    val scaled = if (scale < 1f)
+                                        android.graphics.Bitmap.createScaledBitmap(
+                                            raw, (raw.width * scale).toInt().coerceAtLeast(1),
+                                            (raw.height * scale).toInt().coerceAtLeast(1), true)
+                                    else raw
+                                    val out = java.io.ByteArrayOutputStream()
+                                    scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
+                                    val dims = "${raw.width}x${raw.height}->${scaled.width}x${scaled.height}"
+                                    if (scaled !== raw) scaled.recycle()
+                                    raw.recycle()
+                                    val b64 = android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+                                    com.github.avbox.osc.util.AppLog.i("echo-ai image compressed $dims base64=${b64.length}")
+                                    b64
+                                } else null
                             }
                         }.getOrNull()
                     }
