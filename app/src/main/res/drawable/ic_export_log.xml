@@ -23,5 +23,5 @@
         android:pathData="M8,11h8M8,14h8M8,17h5"
         android:strokeColor="#FF000000"
         android:strokeWidth="1.4"
-        android:strokeLinecap="round" />
+        android:strokeLineCap="round" />
 </vector>
