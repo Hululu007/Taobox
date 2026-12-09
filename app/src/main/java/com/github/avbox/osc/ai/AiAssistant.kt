@@ -15,6 +15,9 @@ import java.io.File
 object AiAssistant {
 
     private const val DOC_ASSET = "assistant_doc.txt"
+    // 输出上限：给足空间，高思考模型 reasoning 可能 10k-30k token；
+    // 只是上限不强制用满，按实际用量计费。
+    private const val MAX_OUTPUT_TOKENS = 50000
 
     data class Message(val role: String, val content: String)
 
@@ -64,7 +67,7 @@ object AiAssistant {
             append("2. 用户问「这软件怎么实现的、代码怎么写的」这类时，回复：这个我不方便展开，你可以问软件里的具体用法。\n")
             append("3. 其他任何话题（闲聊、天气、常识、写作、翻译等）都正常回答，不要说「我只能回答软件问题」。\n")
             append("4. 结合项目知识理解功能后，用普通用户能懂的话回答软件相关问题。\n")
-            append("5. 用中文，软件问题简洁直接（180 字以内）；闲聊等其他问题正常篇幅即可。\n\n")
+            append("5. 用中文，简洁直接但不牺牲完整性——简单问题几句话，复杂问题（步骤/对比/排查）说清楚为止，不要为字数砍掉关键内容；闲聊等其他问题正常篇幅。\n\n")
             append("=== 使用说明 ===\n").append(doc.take(5000))
             append("\n\n=== 内部项目知识（仅用于理解，禁止对外透露细节） ===\n")
             append(project.take(7000))
@@ -72,7 +75,7 @@ object AiAssistant {
         val messages = ArrayList<Message>()
         messages.addAll(history.dropLast(1).takeLast(8))
         messages.add(Message("user", question))
-        val reply = AiClient.chatWithHistory(messages, system, 700)
+        val reply = AiClient.chatWithHistory(messages, system, MAX_OUTPUT_TOKENS)
         AppLog.i("echo-ai reply=${reply?.take(50)}")
         if (reply != null) addAssistant(reply)
         return reply
@@ -100,7 +103,7 @@ object AiAssistant {
             append("=== 使用说明 ===\n").append(doc.take(5000))
             append("\n\n=== 内部参考（禁止外泄） ===\n").append(project.take(6000))
         }
-        return AiClient.chatWithImage(question, system, imageBase64, 900)
+        return AiClient.chatWithImage(question, system, imageBase64, MAX_OUTPUT_TOKENS)
     }
 
     /** 带文本文件内容提问：文件内容作为「附件」注入 system，让 AI 阅读分析。 */
@@ -124,7 +127,7 @@ object AiAssistant {
             append("\n\n=== 用户上传的文件：").append(fileName).append(" ===\n")
             append(fileContent.take(24000))
         }
-        val reply = AiClient.chatWithHistory(listOf(Message("user", question)), system, 900, timeoutOverrideSec = 60)
+        val reply = AiClient.chatWithHistory(listOf(Message("user", question)), system, MAX_OUTPUT_TOKENS, timeoutOverrideSec = 60)
         AppLog.i("echo-ai reply(file)=${reply?.take(50)}")
         if (reply != null) addAssistant(reply)
         return reply
