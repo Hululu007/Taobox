@@ -233,8 +233,12 @@ object AiClient {
                     })
                     put("max_tokens", maxTokens)
                     put("stream", false)
-                    // 图片识别：强制关思考(reasoning)，否则 reasoning 吃光 token 导致 content 空
-                    put("reasoning_effort", "none")
+                    put("reasoning_effort", when (thinkingLevel()) {
+                        0 -> "none"
+                        1 -> "low"
+                        2 -> "medium"
+                        else -> "high"
+                    })
                 }
                 val req = Request.Builder()
                     .url(endpoint(c.baseUrl))
