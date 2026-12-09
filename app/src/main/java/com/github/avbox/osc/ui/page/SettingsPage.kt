@@ -295,7 +295,7 @@ fun SettingsPage(
                         )
                     }
                 }
-                SettingsCard(SettingsCardPosition.LAST) {
+                SettingsCard(if (com.github.avbox.osc.util.DiagLog.isEnabled()) SettingsCardPosition.MIDDLE else SettingsCardPosition.LAST) {
                     val uiConfig = UiSettingsState.config
                     SettingsOptionMenuRow(
                         title = "DOH",
@@ -316,6 +316,36 @@ fun SettingsPage(
                             Toast.makeText(context, "已切换 DNS，立即生效", Toast.LENGTH_SHORT).show()
                         },
                     )
+                }
+                // 导出日志：单独一张卡片，仅当 AI 助手页的日志开关打开时显示（默认隐藏）
+                if (com.github.avbox.osc.util.DiagLog.isEnabled()) {
+                    SettingsCard(SettingsCardPosition.LAST) {
+                        SettingsRow(
+                            title = "导出日志",
+                            subtitle = "分享 diag.log 用于排查问题",
+                            iconRes = R.drawable.ic_export_log,
+                            onClick = {
+                                val logFile = java.io.File(context.getExternalFilesDir(null), "diag.log")
+                                if (!logFile.exists() || logFile.length() == 0L) {
+                                    Toast.makeText(context, "暂无日志文件", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    runCatching {
+                                        val uri = androidx.core.content.FileProvider.getUriForFile(
+                                            context, context.packageName + ".fileprovider", logFile)
+                                        val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                                            putExtra(android.content.Intent.EXTRA_SUBJECT, "TaoBox 诊断日志")
+                                            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        context.startActivity(android.content.Intent.createChooser(intent, "导出日志"))
+                                    }.onFailure {
+                                        Toast.makeText(context, "导出失败：${it.message}", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            },
+                        )
+                    }
                 }
             }
 
@@ -349,43 +379,13 @@ fun SettingsPage(
                 }
 
                 if (showGithubEntry) {
-                    SettingsCard(if (com.github.avbox.osc.util.DiagLog.isEnabled()) SettingsCardPosition.MIDDLE else SettingsCardPosition.LAST) {
+                    SettingsCard(SettingsCardPosition.LAST) {
                         SettingsRow(
                             title = stringResource(R.string.settings_github),
                             subtitle = stringResource(R.string.settings_github_subtitle),
                             iconRes = R.drawable.ic_settings_github,
                             onClick = { openExternalUrl(context, GITHUB_REPO_URL) },
                         )
-                    }
-                    // 导出日志：照"访问仓库"的独立卡片样式，默认隐藏，仅日志开关打开时显示
-                    if (com.github.avbox.osc.util.DiagLog.isEnabled()) {
-                        SettingsCard(SettingsCardPosition.LAST) {
-                            SettingsRow(
-                                title = "导出日志",
-                                subtitle = "分享 diag.log 用于排查问题",
-                                iconRes = R.drawable.ic_export_log,
-                                onClick = {
-                                    val logFile = java.io.File(context.getExternalFilesDir(null), "diag.log")
-                                    if (!logFile.exists() || logFile.length() == 0L) {
-                                        Toast.makeText(context, "暂无日志文件", Toast.LENGTH_SHORT).show()
-                                    } else {
-                                        runCatching {
-                                            val uri = androidx.core.content.FileProvider.getUriForFile(
-                                                context, context.packageName + ".fileprovider", logFile)
-                                            val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                                                type = "text/plain"
-                                                putExtra(android.content.Intent.EXTRA_STREAM, uri)
-                                                putExtra(android.content.Intent.EXTRA_SUBJECT, "TaoBox 诊断日志")
-                                                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                            }
-                                            context.startActivity(android.content.Intent.createChooser(intent, "导出日志"))
-                                        }.onFailure {
-                                            Toast.makeText(context, "导出失败：${it.message}", Toast.LENGTH_SHORT).show()
-                                        }
-                                    }
-                                },
-                            )
-                        }
                     }
                 }
             }
