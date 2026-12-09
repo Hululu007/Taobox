@@ -136,40 +136,62 @@ fun AiAssistantPage(contentPadding: androidx.compose.foundation.layout.PaddingVa
         input = ""
         val imageUri = pendingImage
         pendingImage = null
-        items.add(ChatItem(true, q.ifEmpty { "[图片]" } + if (imageUri != null) " 📷" else ""))
+        items.add(ChatItem(true, q.ifEmpty { "[附件]" } + if (imageUri != null) " 📎" else ""))
         busy = true
         scope.launch {
             val answer = try {
                 if (imageUri != null) {
-                    val base64 = withContext(Dispatchers.IO) {
-                        runCatching {
-                            context.contentResolver.openInputStream(imageUri)?.use { input ->
-                                // 统一压缩：相册原图可能几 MB，直接 base64 上传会超时/超限。
-                                // 最大边 1280、JPEG 85，base64 降到几百 KB，模型识别足够。
-                                val raw = android.graphics.BitmapFactory.decodeStream(input)
-                                if (raw != null) {
-                                    val maxSide = 1280
-                                    val scale = (maxSide.toFloat() / maxOf(raw.width, raw.height)).coerceAtMost(1f)
-                                    val scaled = if (scale < 1f)
-                                        android.graphics.Bitmap.createScaledBitmap(
-                                            raw, (raw.width * scale).toInt().coerceAtLeast(1),
-                                            (raw.height * scale).toInt().coerceAtLeast(1), true)
-                                    else raw
-                                    val out = java.io.ByteArrayOutputStream()
-                                    scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
-                                    val dims = "${raw.width}x${raw.height}->${scaled.width}x${scaled.height}"
-                                    if (scaled !== raw) scaled.recycle()
-                                    raw.recycle()
-                                    val b64 = android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
-                                    com.github.avbox.osc.util.AppLog.i("echo-ai image compressed $dims base64=${b64.length}")
-                                    b64
-                                } else null
+                    // 判断是图片还是文件
+                    val mime = try { context.contentResolver.getType(imageUri) } catch (_: Exception) { null }
+                    val isImage = mime?.startsWith("image/") == true
+                    if (isImage) {
+                        val base64 = withContext(Dispatchers.IO) {
+                            runCatching {
+                                context.contentResolver.openInputStream(imageUri)?.use { input ->
+                                    val raw = android.graphics.BitmapFactory.decodeStream(input)
+                                    if (raw != null) {
+                                        val maxSide = 1280
+                                        val scale = (maxSide.toFloat() / maxOf(raw.width, raw.height)).coerceAtMost(1f)
+                                        val scaled = if (scale < 1f)
+                                            android.graphics.Bitmap.createScaledBitmap(
+                                                raw, (raw.width * scale).toInt().coerceAtLeast(1),
+                                                (raw.height * scale).toInt().coerceAtLeast(1), true)
+                                        else raw
+                                        val out = java.io.ByteArrayOutputStream()
+                                        scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
+                                        val dims = "${raw.width}x${raw.height}->${scaled.width}x${scaled.height}"
+                                        if (scaled !== raw) scaled.recycle()
+                                        raw.recycle()
+                                        val b64 = android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+                                        com.github.avbox.osc.util.AppLog.i("echo-ai image compressed $dims base64=${b64.length}")
+                                        b64
+                                    } else null
+                                }
+                            }.getOrNull()
+                        }
+                        if (base64 != null) {
+                            runCatching { AiAssistant.askWithImage(context, q.ifEmpty { "这张图里是什么？" }, base64) }.getOrNull()
+                        } else null
+                    } else {
+                        // 文本文件：读取内容注入 prompt；二进制不支持则提示
+                        val fileName = android.provider.DocumentsContract.getDocumentName(imageUri) ?: "附件"
+                        val result = withContext(Dispatchers.IO) {
+                            runCatching {
+                                context.contentResolver.openInputStream(imageUri)?.use { it.readBytes() }
+                            }.getOrNull()
+                        }
+                        val text = result?.let { bytes ->
+                            if (bytes.size > 2 * 1024 * 1024) {
+                                "文件过大（${bytes.size / 1024}KB），请拆分后再发（上限 2MB）。"
+                            } else {
+                                String(bytes, Charsets.UTF_8)
                             }
-                        }.getOrNull()
+                        }
+                        if (text != null && !text.startsWith("文件过大")) {
+                            com.github.avbox.osc.util.AppLog.i("echo-ai file $fileName len=${text.length}")
+                            runCatching { AiAssistant.askWithFileContent(context, q.ifEmpty { "读一下这个文件，告诉我里面是什么" }, fileName, text) }.getOrNull()
+                        } else text ?: "无法读取该文件，请换 txt/json/md/log 等文本格式。"
                     }
-                    if (base64 != null) {
-                        runCatching { AiAssistant.askWithImage(context, q.ifEmpty { "这张截图里是什么界面？怎么操作？" }, base64) }.getOrNull()
-                    } else null
                 } else {
                     runCatching { AiAssistant.ask(context, q) }.getOrNull()
                 }

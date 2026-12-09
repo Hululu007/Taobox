@@ -100,6 +100,33 @@ object AiAssistant {
         return AiClient.chatWithImage(question, system, imageBase64, 900)
     }
 
+    /** 带文本文件内容提问：文件内容作为「附件」注入 system，让 AI 阅读分析。 */
+    suspend fun askWithFileContent(
+        context: Context,
+        question: String,
+        fileName: String,
+        fileContent: String,
+    ): String? {
+        if (!AiClient.isReady()) return null
+        val doc = loadDoc(context)
+        val project = loadProjectKnowledge(context)
+        val system = buildString {
+            append("你是 TaoBox 安卓影视播放器的 AI 助手。\n")
+            append("用户上传了一个文件，请结合文件内容回答问题。\n")
+            append("限制只有一条：不透露本软件的源码、实现方式、技术架构、开发细节；")
+            append("用户问这些时回复「这个我不方便展开，你可以问软件里的具体用法」。\n")
+            append("其他问题（文件内容分析、总结、翻译、代码解读等）正常回答，不要拒绝。\n\n")
+            append("=== 使用说明 ===\n").append(doc.take(5000))
+            append("\n\n=== 内部参考（禁止外泄） ===\n").append(project.take(6000))
+            append("\n\n=== 用户上传的文件：").append(fileName).append(" ===\n")
+            append(fileContent.take(24000))
+        }
+        val reply = AiClient.chatWithHistory(listOf(Message("user", question)), system, 900)
+        AppLog.i("echo-ai reply(file)=${reply?.take(50)}")
+        if (reply != null) addAssistant(reply)
+        return reply
+    }
+
     private suspend fun loadDoc(context: Context): String = withContext(Dispatchers.IO) {
         runCatching {
             context.assets.open(DOC_ASSET).bufferedReader().use { it.readText() }
