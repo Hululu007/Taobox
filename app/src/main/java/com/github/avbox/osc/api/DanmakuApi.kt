@@ -55,14 +55,12 @@ class DanmakuApi {
         }
 
         private val TAG = DanmakuApi::class.java.simpleName
-        // 默认免签名公共弹幕 API：siyue.dpdns.org（自建，已接 Upstash 持久化，稳定）。
-        // 弹弹play 官方 API 需 AppId/AppSecret 签名，仅在用户填了两项后作为候选。
-        // 内置候选：siyue（主）+ logvardanmu（备，实测 HTTP 200）。
-        // 之前因服务抽风期误判把内置源清空，导致用户无弹幕；此处恢复。
-        private const val BUILTIN_API = "https://danmu.siyue.dpdns.org"
+        // 内置免签名公共弹幕 API：logvardanmu（实测 HTTP 200）。
+        // 用户自建的 siyue 源不内置，由用户在「弹幕设置」里自行填写。
+        // 弹弹play 官方 API 需 AppId/AppSecret 签名，仅在用户填了两项后启用。
+        private const val BUILTIN_API = "https://logvardanmu.konfan.cn/87654321"
 
         private val BUILTIN_CANDIDATES = arrayOf(
-            "https://danmu.siyue.dpdns.org",
             "https://logvardanmu.konfan.cn/87654321",
         )
         private val BUILTIN_TIMEOUT = TimeUnit.SECONDS.toMillis(35)
