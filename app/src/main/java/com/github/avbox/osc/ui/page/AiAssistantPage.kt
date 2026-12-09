@@ -174,7 +174,7 @@ fun AiAssistantPage(contentPadding: androidx.compose.foundation.layout.PaddingVa
                         } else null
                     } else {
                         // 文本文件：读取内容注入 prompt；二进制不支持则提示
-                        val fileName = android.provider.DocumentsContract.getDocumentName(imageUri) ?: "附件"
+                        val fileName = imageUri.lastPathSegment?.takeIf { it.isNotBlank() } ?: "附件"
                         val result = withContext(Dispatchers.IO) {
                             runCatching {
                                 context.contentResolver.openInputStream(imageUri)?.use { it.readBytes() }
