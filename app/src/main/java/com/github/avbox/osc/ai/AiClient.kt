@@ -108,9 +108,11 @@ object AiClient {
         messages: List<com.github.avbox.osc.ai.AiAssistant.Message>,
         system: String? = null,
         maxTokens: Int = 800,
+        timeoutOverrideSec: Int = 0,
     ): String? {
         val c = config()
         if (!c.enabled || c.baseUrl.isEmpty() || c.model.isEmpty()) return null
+        val useTimeout = if (timeoutOverrideSec > 0) timeoutOverrideSec.coerceAtLeast(c.timeoutSec) else c.timeoutSec
         return withContext(Dispatchers.IO) {
             runCatching {
                 val arr = JSONArray()
@@ -139,10 +141,10 @@ object AiClient {
                     .header("Content-Type", "application/json")
                     .post(body.toString().toRequestBody("application/json".toMediaType()))
                     .build()
-                client(c.timeoutSec).newCall(req).execute().use { resp ->
+                client(useTimeout).newCall(req).execute().use { resp ->
                     val text = resp.body?.string().orEmpty()
                     if (!resp.isSuccessful) {
-                        AppLog.e("AiClient", "http ${resp.code}: ${text.take(200)}", null)
+                        AppLog.i("echo-ai http ${resp.code}: ${text.take(200)}")
                         return@runCatching null
                     }
                     JSONObject(text).optJSONArray("choices")

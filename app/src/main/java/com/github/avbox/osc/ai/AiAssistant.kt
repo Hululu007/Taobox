@@ -121,7 +121,7 @@ object AiAssistant {
             append("\n\n=== 用户上传的文件：").append(fileName).append(" ===\n")
             append(fileContent.take(24000))
         }
-        val reply = AiClient.chatWithHistory(listOf(Message("user", question)), system, 900)
+        val reply = AiClient.chatWithHistory(listOf(Message("user", question)), system, 900, timeoutOverrideSec = 60)
         AppLog.i("echo-ai reply(file)=${reply?.take(50)}")
         if (reply != null) addAssistant(reply)
         return reply
