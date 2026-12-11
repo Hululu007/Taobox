@@ -65,7 +65,7 @@ fun SplashOverlay(onFinished: () -> Unit) {
         videoMuted.value = KV.get(KVKeys.SPLASH_CUSTOM_VIDEO_MUTED, true)
     }
     val visible = remember { mutableStateOf(true) }
-    val finish = { visible.value = false; onFinished() }
+    val finish = { if (visible.value) { visible.value = false; onFinished() } }
 
     if (!visible.value) return
 
@@ -88,6 +88,12 @@ fun SplashOverlay(onFinished: () -> Unit) {
                         override fun onPlaybackStateChanged(playbackState: Int) {
                             if (playbackState == Player.STATE_ENDED) finish()
                         }
+
+                        override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                            // 解码失败/Uri 失效/格式不支持：立即结束，不卡启动页
+                            com.github.avbox.osc.util.AppLog.d("Splash", "video error: ${error.errorCodeName}")
+                            finish()
+                        }
                     })
                 }
             }
@@ -104,22 +110,34 @@ fun SplashOverlay(onFinished: () -> Unit) {
                 },
             )
         } else {
-            // 图片：FillBounds 拉伸铺满，不裁切、不丢画面
+            // 图片：FillBounds 拉伸铺满，不裁切；解码失败直接跳过，不崩在启动页
             val painter = remember(uri) {
-                val src = android.graphics.BitmapFactory.decodeStream(
-                    context.contentResolver.openInputStream(uri),
-                )
-                src.asImageBitmap()
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        android.graphics.BitmapFactory.decodeStream(input)
+                    }?.asImageBitmap()
+                }.getOrNull()
             }
-            Image(
-                painter = androidx.compose.ui.graphics.painter.BitmapPainter(painter),
-                contentDescription = null,
-                contentScale = ContentScale.FillBounds,
-                modifier = Modifier.fillMaxSize(),
-            )
+            if (painter == null) {
+                LaunchedEffect(uri) { finish() }
+            } else {
+                Image(
+                    painter = androidx.compose.ui.graphics.painter.BitmapPainter(painter),
+                    contentDescription = null,
+                    contentScale = ContentScale.FillBounds,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
 
         var remain by remember { mutableStateOf(if (isVideo.value) -1 else durationMs.value / 1000) }
+        if (isVideo.value) {
+            // 视频硬超时兜底：卡住/无 ENDING 事件也不会永久停在启动页
+            LaunchedEffect(uri) {
+                delay(20_000)
+                finish()
+            }
+        }
         if (!isVideo.value) {
             LaunchedEffect(Unit) {
                 while (remain > 0) {
