@@ -428,10 +428,18 @@ fun DetailScreen(activity: DetailActivity, vm: DetailViewModel) {
                 if (!fullBox || exitingFullscreen) {
                     when (val state = pageState) {
                         is DetailViewModel.PageState.Loading -> {
-                            // 秒进：Loading 态不显示转圈，封面背景已由 PosterBackdrop 渲染。
-                            // DetailContent 需要 vodUi.info 才渲染头部，Loading 时为 null，
-                            // 此处仅保留封面背景（intent 带来的 pendingPic），数据到了 Ready 再填充。
-                            // 视觉上"页面已出、海报已在"，无转圈等待感。
+                            // 转场动画(400ms)期间不显示转圈，让动画走完；
+                            // 动画结束后若仍Loading则显示转圈，数据到了Ready自动填充。
+                            var showSpinner by remember { mutableStateOf(false) }
+                            LaunchedEffect(Unit) {
+                                delay(420)
+                                showSpinner = true
+                            }
+                            if (showSpinner) {
+                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    ContainedLoadingIndicator(Modifier.size(56.dp))
+                                }
+                            }
                         }
 
                         is DetailViewModel.PageState.Empty -> {
