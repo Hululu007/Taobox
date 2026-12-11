@@ -245,8 +245,9 @@ internal fun DetailHero(
         note?.trim().orEmpty().takeIf { it.isNotEmpty() && !isRatingNote(it) },
         year.takeIf { it > 0 }?.toString(),
         area?.takeIf { it.isNotBlank() },
-        types.takeIf { it.isNotEmpty() },
     ).joinToString(MetaSeparator)
+    // 上游截图样式：类型单独一行显示在更新集数下方，不拼进评分行
+    val typesLine = types.takeIf { it.isNotEmpty() }
     val aiSummary by vm.aiSummary.collectAsStateWithLifecycle()
     val rawDescription = detail?.overview?.takeIf { it.isNotBlank() }
         ?: description?.takeIf { it.isNotBlank() }
@@ -297,6 +298,7 @@ internal fun DetailHero(
                 DetailHeroInfoBlock(
                     ratingText = ratingText,
                     metaTail = metaTail,
+                    typesLine = typesLine,
                     descriptionText = descriptionText,
                     descriptionExpanded = descriptionExpanded,
                     onToggleDescription = { descriptionExpanded = !descriptionExpanded },
@@ -390,6 +392,7 @@ internal fun DetailHero(
         DetailHeroInfoBlock(
             ratingText = ratingText,
             metaTail = metaTail,
+            typesLine = typesLine,
             descriptionText = descriptionText,
             descriptionExpanded = descriptionExpanded,
             onToggleDescription = { descriptionExpanded = !descriptionExpanded },
@@ -437,6 +440,7 @@ private fun DetailHeroTopActions(
 private fun DetailHeroInfoBlock(
     ratingText: String?,
     metaTail: String,
+    typesLine: String? = null,
     descriptionText: String?,
     descriptionExpanded: Boolean,
     onToggleDescription: () -> Unit,
@@ -460,6 +464,19 @@ private fun DetailHeroInfoBlock(
     ) {
         if (ratingText != null || metaTail.isNotEmpty()) {
             DetailHeroRatingLine(rating = ratingText, tail = metaTail, color = captionColor)
+        }
+        // 类型单独一行，紧跟评分/更新集数下方（上游截图样式）
+        if (!typesLine.isNullOrEmpty()) {
+            Text(
+                text = typesLine,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Medium,
+                color = captionColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center,
+            )
         }
         if (!descriptionText.isNullOrEmpty()) {
             DetailHeroDescription(
