@@ -116,6 +116,11 @@ object BackupManager {
         ZipInputStream(zipFile.inputStream().buffered()).use { zis ->
             var entry = zis.nextEntry
             while (entry != null) {
+                // ZIP路径穿越防护（参考legado_NG safeFile）：只允许已知文件名，拒绝../和绝对路径
+                val name = entry.name
+                if (name.contains("..") || name.startsWith("/") || name.startsWith("\\")) {
+                    zis.closeEntry(); entry = zis.nextEntry; continue
+                }
                 val content = zis.readBytes().toString(Charsets.UTF_8)
                 when (entry.name) {
                     KV_FILE -> {

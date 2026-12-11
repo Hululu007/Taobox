@@ -77,6 +77,11 @@ object WebDavBackup {
                 .put(file.readBytes().toRequestBody("application/zip".toMediaType()))
                 .build()
             client.newCall(req).execute().use { resp ->
+                if (resp.code == 401 || resp.code == 403) {
+                    // 认证失败清除密码（参考legado_NG），防止反复用错误凭据请求
+                    pass = ""
+                    error("WebDAV 认证失败(${resp.code})，请重新填写密码/应用授权码")
+                }
                 if (!resp.isSuccessful && resp.code != 201 && resp.code != 204) {
                     error("WebDAV PUT ${resp.code}: ${resp.body?.string()?.take(200)}")
                 }
