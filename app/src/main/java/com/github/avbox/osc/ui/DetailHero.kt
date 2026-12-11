@@ -39,7 +39,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -74,6 +73,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -117,8 +117,6 @@ private const val HeroCircleAlpha = 0.6f
 private const val HERO_IMAGE_HEIGHT_RATIO = 0.50f
 
 private const val HERO_ROLL_INTERVAL_MS = 5000L
-
-private const val HERO_ROLL_ANIM_MS = 300
 
 internal val DetailHeroFadeStops = arrayOf(
     0.75f to 0.05f,
@@ -446,7 +444,7 @@ private fun DetailHeroInfoBlock(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .animateContentSize()
+            .animateContentSize(animationSpec = com.github.avbox.osc.ui.components.motionSpatialSpec<androidx.compose.ui.unit.IntSize>())
             .clipToBounds(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -787,12 +785,16 @@ internal fun DetailHeroPoster(
     }
     LaunchedEffect(urls) { onBackdropPic(urls[seedIndex]) }
     var seedSent by remember(title, urls) { mutableStateOf(false) }
+    // 上游同款：轮播位移走 M3 Expressive spatial spring（回弹质感），淡入淡出走 effects spec，
+    // 替代手写 tween(300)，与全 App 动画节奏一致。
+    val rollSpatialSpec = com.github.avbox.osc.ui.components.motionSpatialSpec<IntOffset>()
+    val rollEffectsSpec = com.github.avbox.osc.ui.components.motionEffectsSpec<Float>()
     AnimatedContent(
         targetState = urls[index],
         transitionSpec = {
-            (slideInHorizontally(tween(HERO_ROLL_ANIM_MS)) { it } + fadeIn(tween(HERO_ROLL_ANIM_MS)))
+            (slideInHorizontally(rollSpatialSpec) { it } + fadeIn(rollEffectsSpec))
                 .togetherWith(
-                    slideOutHorizontally(tween(HERO_ROLL_ANIM_MS)) { -it } + fadeOut(tween(HERO_ROLL_ANIM_MS)),
+                    slideOutHorizontally(rollSpatialSpec) { -it } + fadeOut(rollEffectsSpec),
                 )
         },
         label = "heroPosterRoll",
