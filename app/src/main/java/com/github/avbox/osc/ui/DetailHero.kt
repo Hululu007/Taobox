@@ -772,7 +772,18 @@ internal fun DetailHeroPoster(
             if (!url.isNullOrEmpty()) onBackdropPic(url)
         }
         if (resolving && !waitExpired) {
-            DetailHeroPosterLoading(modifier)
+            // 上游体验：TMDB解析等待期间不显示转圈，直接用源站封面占位，
+            // TMDB图到了再crossfade替换，感知"海报已出、数据在填"而非空等
+            VodPoster(
+                name = title,
+                pic = picture,
+                size = sizes.poster,
+                year = year,
+                altName = altTitle,
+                tmdbPath = fixedPath,
+                modifier = modifier,
+                onImage = onImage,
+            )
             return
         }
         VodPoster(
