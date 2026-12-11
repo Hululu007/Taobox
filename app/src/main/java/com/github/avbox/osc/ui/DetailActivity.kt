@@ -769,6 +769,11 @@ class DetailActivity : BaseActivity(), PageHost {
         super.onDestroy()
     }
     // companion object 已合并
+
+    override fun finish() {
+        super.finish()
+        overridePendingTransition(R.anim.detail_fade_in, R.anim.detail_exit)
+    }
 }
 
 /** home→PiP 过渡期宽限：此窗口内的 onStop 视为进入过渡，不杀引擎。 */
