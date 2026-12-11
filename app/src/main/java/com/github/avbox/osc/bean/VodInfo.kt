@@ -102,7 +102,8 @@ data class VodInfo(
         private fun extractNumber(name: String): Int {
             val matcher = RegexUtils.getPattern("\\d+").matcher(name)
             if (matcher.find()) {
-                return Integer.parseInt(matcher.group())
+                // B站等源的视频ID是13位时间戳(如1796958853049)，超Int范围会NumberFormatException崩溃
+                return matcher.group().toLongOrNull()?.toInt() ?: 0
             }
             return 0
         }
