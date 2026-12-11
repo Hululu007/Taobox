@@ -43,7 +43,16 @@ object BootGuard {
             "android.", "androidx.", "java.", "javax.", "kotlin.", "kotlinx.", "dalvik.", "libcore.",
             "com.google.android.", "com.android.internal.", "com.github.avbox.osc.",
             // UI 渲染库（液态玻璃/形状/图片加载）崩溃与源无关，不应触发 jar 禁用
-            "com.kyant.", "coil3.", "com.materialkolor."
+            "com.kyant.", "coil3.", "com.materialkolor.",
+            "okhttp3.", "okio."
+    )
+
+    /** R8 混淆后的短类名（如 ml4, ll4, x11, y01）不含包名前缀，
+     *  无法通过 IGNORABLE_FRAME_PREFIXES 匹配。这些帧来自应用自身代码或协程调度器，
+     *  不是源 jar 的代码（源 jar 帧以 com.github.catvod. / com.github.tvbox. 开头）。
+     *  判定逻辑改为：只有明确属于源包名的帧才算源相关，其余全部忽略。 */
+    private val SOURCE_FRAME_PREFIXES = arrayOf(
+            "com.github.catvod.", "com.github.tvbox."
     )
 
     private const val MAX_THROWABLE_CHAIN = 32
@@ -80,18 +89,21 @@ object BootGuard {
         if (throwable == null) return true
         val chain = ArrayList<Throwable>()
         collectThrowables(throwable, chain)
-        var sawFrame = false
         for (item in chain) {
             val frames = item.stackTrace
             if (frames == null) continue
             for (frame in frames) {
                 if (frame == null) continue
-                sawFrame = true
-                val className = frame.className
-                if (className == null || !isIgnorableFrame(className)) return true
+                val className = frame.className ?: continue
+                // 正向判定：只有源 jar 包名的帧才算源相关。
+                // R8 混淆短名(ml4/x11等)、应用自身代码、系统/库帧全部忽略，
+                // 避免 NumberFormatException 等非源崩溃误禁 jar。
+                for (prefix in SOURCE_FRAME_PREFIXES) {
+                    if (className.startsWith(prefix)) return true
+                }
             }
         }
-        return !sawFrame
+        return false
     }
 
     private fun looksSourceRelatedSafely(throwable: Throwable?): Boolean {
