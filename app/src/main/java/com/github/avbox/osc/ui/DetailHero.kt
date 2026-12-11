@@ -477,7 +477,7 @@ private fun DetailHeroInfoBlock(
             Text(
                 text = noteLine,
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.Bold,
                 color = captionColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -490,7 +490,7 @@ private fun DetailHeroInfoBlock(
             Text(
                 text = typesLine,
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.Bold,
                 color = captionColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -685,7 +685,7 @@ private fun DetailHeroRatingLine(rating: String?, tail: String, color: Color) {
             Text(
                 text = rating,
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.Bold,
                 color = color,
                 maxLines = 1,
                 modifier = Modifier.padding(start = 4.dp),
@@ -695,7 +695,7 @@ private fun DetailHeroRatingLine(rating: String?, tail: String, color: Color) {
             Text(
                 text = if (rating != null) MetaSeparator + tail else tail,
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.Bold,
                 color = color,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
