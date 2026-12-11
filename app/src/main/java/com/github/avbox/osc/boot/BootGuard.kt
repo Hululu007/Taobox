@@ -41,7 +41,9 @@ object BootGuard {
 
     private val IGNORABLE_FRAME_PREFIXES = arrayOf(
             "android.", "androidx.", "java.", "javax.", "kotlin.", "kotlinx.", "dalvik.", "libcore.",
-            "com.google.android.", "com.android.internal.", "com.github.avbox.osc."
+            "com.google.android.", "com.android.internal.", "com.github.avbox.osc.",
+            // UI 渲染库（液态玻璃/形状/图片加载）崩溃与源无关，不应触发 jar 禁用
+            "com.kyant.", "coil3.", "com.materialkolor."
     )
 
     private const val MAX_THROWABLE_CHAIN = 32

@@ -108,6 +108,10 @@ internal fun Modifier.detailGlass(shape: Shape): Modifier {
     val blurPx = with(density) { config.blurDp.dp.toPx() }
     val distortionPx = with(density) { config.distortionDp.dp.toPx() }
     val supportsLens = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU
+    // lens 只支持圆角矩形系形状；Sunny/Cookie4Sided 等异形是 GenericShape，
+    // 传进去会抛 UnsupportedOperationException（com.kyant.backdrop 帧还会被 BootGuard
+    // 误判为源崩溃而禁用 jar）。异形只走 blur，不走 lens。
+    val lensCompatible = shape is androidx.compose.foundation.shape.CornerBasedShape
     val containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(
         alpha = 0.4f * config.containerAlphaScale,
     )
@@ -121,7 +125,7 @@ internal fun Modifier.detailGlass(shape: Shape): Modifier {
                 saturation = config.contentSaturation,
             )
             blur(blurPx)
-            if (supportsLens) {
+            if (supportsLens && lensCompatible) {
                 val refraction = kotlin.math.min(distortionPx, size.minDimension / 2f)
                 lens(refraction, refraction, chromaticAberration = config.dispersion)
             }
