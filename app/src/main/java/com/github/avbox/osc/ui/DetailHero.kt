@@ -244,21 +244,22 @@ internal fun DetailHero(
     // TMDB genres 优先（同源上游有类型就是因为TMDB开着）；源站type_name为空时回退TMDB
     val tmdbGenres = detail?.genres?.takeIf { it.isNotEmpty() }?.joinToString(MetaSeparator)
     // 第一行：评分 · 年份 · 地区（不含note/时长/集数）
-    // 有的源(如立播)vod_area/vod_year返回类型文字而非真实年份地区，过滤掉与类型相同的内容
-    val typesNormalized = (tmdbGenres ?: types).orEmpty().replace(Regex("[,，、/|;；\\s·]+"), "")
+    // 有的源(如立播)vod_area返回类型文字而非真实地区。
+    // 判定: area含分隔符(逗号/中点等)且分割后≥2个词→视为类型列表,不显示。
+    // 正常地区("大陆"/"英国"/"美国")是单个词,不受影响。
     val metaTail = listOfNotNull(
         year.takeIf { it > 0 }?.toString(),
         area?.takeIf { it.isNotBlank() }?.takeIf { a ->
-            typesNormalized.isEmpty() || a.replace(Regex("[,，、/|;；\\s·]+"), "") != typesNormalized
+            val parts = a.split(Regex("[,，、/|;；·]+")).map { it.trim() }.filter { it.isNotEmpty() }
+            parts.size < 2
         },
     ).joinToString(MetaSeparator)
-    // 第二行：电影时长或电视剧更新集数（源站note字段，排除纯评分和与类型重复的内容）
+    // 第二行：电影时长或电视剧更新集数（源站note字段，排除纯评分和类型列表）
     val noteLine = note?.trim()?.takeIf { it.isNotEmpty() && !isRatingNote(it) }
         ?.takeIf { remark ->
-            // 有的源vod_remarks返回类型文字而非时长/集数，与第三行重复，过滤掉
-            val remarkNormalized = remark.replace(Regex("[,，、/|;；\\s·]+"), "")
-            val typesNormalized = (tmdbGenres ?: types).orEmpty().replace(Regex("[,，、/|;；\\s·]+"), "")
-            typesNormalized.isEmpty() || remarkNormalized != typesNormalized
+            // 有的源vod_remarks返回类型文字而非时长/集数，含分隔符且≥2词视为类型列表
+            val parts = remark.split(Regex("[,，、/|;；·]+")).map { it.trim() }.filter { it.isNotEmpty() }
+            parts.size < 2
         }
     // 第三行：类型（TMDB genres优先，回退源站type）
     val typesLine = tmdbGenres ?: types.takeIf { it.isNotEmpty() }
