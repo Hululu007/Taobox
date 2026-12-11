@@ -114,9 +114,11 @@ object AiFeatures {
             if (year > 0) append("（").append(year).append("）")
             if (!type.isNullOrBlank()) append(" 类型：").append(type)
             if (!rawDesc.isNullOrBlank()) append("\n原始简介：").append(rawDesc.take(500))
-            append("\n\n请用 60 字以内概括这部作品的核心看点，不要剧透结局，不要分点。")
+            append("\n\n请用 60 字以内概括这部作品的核心看点，不要剧透结局，不要分点。只输出概括正文本身，不要输出思考过程、分析步骤或任何英文说明。")
         }
-        return AiClient.chat(prompt, null, 200)?.takeIf { it.isNotBlank() }
+        // 看点走独立请求：max_tokens 给足（思考模型 reasoning 可达数千 token，200 会把正文截没），
+        // 且只接受 content 正文——reasoning 兜底会把 "Thinking Process:" 思考链当简介展示。
+        return AiClient.chatContentOnly(prompt, maxTokens = 4000)?.takeIf { it.isNotBlank() }
     }
 
     // ---------- 工具 ----------

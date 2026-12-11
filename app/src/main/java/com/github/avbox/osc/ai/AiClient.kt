@@ -103,6 +103,52 @@ object AiClient {
         }
     }
 
+    /** 只取 content 正文（不做 reasoning 兜底）：用于简介看点等"必须是成品文案"的场景，
+     *  防止思考模型的 "Thinking Process:" 思考链被当成展示内容。 */
+    suspend fun chatContentOnly(prompt: String, system: String? = null, maxTokens: Int = 4000): String? {
+        val c = config()
+        if (!c.enabled) return null
+        if (c.baseUrl.isEmpty() || c.model.isEmpty()) return null
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val messages = JSONArray()
+                if (!system.isNullOrBlank()) {
+                    messages.put(JSONObject().apply {
+                        put("role", "system")
+                        put("content", system)
+                    })
+                }
+                messages.put(JSONObject().apply {
+                    put("role", "user")
+                    put("content", prompt)
+                })
+                val body = JSONObject().apply {
+                    put("model", c.model)
+                    put("messages", messages)
+                    put("temperature", 0.3)
+                    put("max_tokens", maxTokens)
+                    put("stream", false)
+                }
+                val req = Request.Builder()
+                    .url(endpoint(c.baseUrl))
+                    .apply { if (c.apiKey.isNotEmpty()) header("Authorization", "Bearer ${c.apiKey}") }
+                    .header("Content-Type", "application/json")
+                    .post(body.toString().toRequestBody("application/json".toMediaType()))
+                    .build()
+                client(c.timeoutSec).newCall(req).execute().use { resp ->
+                    val text = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        AppLog.e("AiClient", "http ${resp.code}: ${text.take(200)}", null)
+                        return@runCatching null
+                    }
+                    val obj = JSONObject(text)
+                    val msg = obj.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
+                    msg?.optString("content")?.trim()?.takeIf { it.isNotBlank() }
+                }
+            }.onFailure { AppLog.i("echo-ai err: ${it.message?.take(80)}") }.getOrNull()
+        }
+    }
+
     /** 多轮对话：messages 为 (role, content) 序列。 */
     suspend fun chatWithHistory(
         messages: List<com.github.avbox.osc.ai.AiAssistant.Message>,

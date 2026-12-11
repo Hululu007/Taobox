@@ -480,8 +480,18 @@ class DetailViewModel : ViewModel(), TmdbPosterCache {
                     info.name, info.year, info.type, info.des,
                 )
             }.getOrNull()
-            if (!text.isNullOrBlank()) {
-                withContext(Dispatchers.Main) { _aiSummary.value = text }
+            // 防思考链污染：含明显思考过程标记/超长（看点应≤60字）的一律丢弃，保留原简介
+            val clean = text?.takeIf {
+                it.length <= 120 &&
+                    !it.contains("Thinking Process", ignoreCase = true) &&
+                    !it.contains("Analyze the Request", ignoreCase = true) &&
+                    !it.contains("Constraint", ignoreCase = true) &&
+                    !it.contains("**") &&
+                    !it.contains("1. ") &&
+                    !it.contains("* ")
+            }
+            if (!clean.isNullOrBlank()) {
+                withContext(Dispatchers.Main) { _aiSummary.value = clean }
             }
         }
     }
