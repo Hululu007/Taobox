@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import com.github.avbox.osc.ui.theme.AVBoxTheme
 import com.github.avbox.osc.ui.theme.AppThemeState
 import com.github.avbox.osc.util.PermissionHelper
+import kotlinx.coroutines.launch
 
 private const val PREWARM_ON_RESUME_DELAY_MS = 2000L
 
@@ -93,6 +94,19 @@ class MainActivity : BaseActivity() {
                     // 自定义启动画面：未启用时立即结束，不显示任何内容
                     // （系统启动图已移除，此画面是唯一的启动图，不会再叠加出两张）
                     com.github.avbox.osc.ui.SplashOverlay(onFinished = {})
+                }
+            }
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // 退出时自动 WebDAV 备份（每天最新一版，保留30天）
+        if (com.github.avbox.osc.backup.WebDavBackup.enabled && com.github.avbox.osc.backup.WebDavBackup.isConfigured()) {
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                runCatching {
+                    val file = com.github.avbox.osc.backup.BackupManager.createBackup(applicationContext)
+                    com.github.avbox.osc.backup.WebDavBackup.upload(applicationContext, file)
                 }
             }
         }

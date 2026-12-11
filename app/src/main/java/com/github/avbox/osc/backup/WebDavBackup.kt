@@ -1,0 +1,158 @@
+package com.github.avbox.osc.backup
+
+import android.content.Context
+import com.github.avbox.osc.util.KV
+import com.github.avbox.osc.util.KVKeys
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.Credentials
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+
+/**
+ * WebDAV 备份（坚果云等标准 WebDAV 服务）。
+ * 每次退出 App 自动上传，每天保留最新一版，保留最近 30 天。
+ */
+object WebDavBackup {
+
+    private const val WEBDAV_URL_KEY = "webdav_url"
+    private const val WEBDAV_USER_KEY = "webdav_user"
+    private const val WEBDAV_PASS_KEY = "webdav_pass"
+    private const val WEBDAV_PATH_KEY = "webdav_path"
+    private const val WEBDAV_ENABLED_KEY = "webdav_backup_enabled"
+    private const val MAX_DAYS = 30
+
+    var url: String
+        get() = KV.get(WEBDAV_URL_KEY, "")
+        set(v) { KV.put(WEBDAV_URL_KEY, v) }
+    var user: String
+        get() = KV.get(WEBDAV_USER_KEY, "")
+        set(v) { KV.put(WEBDAV_USER_KEY, v) }
+    var pass: String
+        get() = KV.get(WEBDAV_PASS_KEY, "")
+        set(v) { KV.put(WEBDAV_PASS_KEY, v) }
+    var path: String
+        get() = KV.get(WEBDAV_PATH_KEY, "/taobox_backups/")
+        set(v) { KV.put(WEBDAV_PATH_KEY, v) }
+    var enabled: Boolean
+        get() = KV.get(WEBDAV_ENABLED_KEY, false)
+        set(v) { KV.put(WEBDAV_ENABLED_KEY, v) }
+
+    fun isConfigured(): Boolean = url.isNotBlank() && user.isNotBlank() && pass.isNotBlank()
+
+    private val client by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .writeTimeout(60, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private fun authHeader(): String = Credentials.basic(user, pass)
+
+    private fun baseUrl(): String {
+        val u = url.trimEnd('/')
+        val p = path.trim('/')
+        return "$u/$p/"
+    }
+
+    /** 上传备份文件，文件名按日期命名（同一天覆盖）。 */
+    suspend fun upload(context: Context, file: File): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val dateStr = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+            val remoteName = "taobox_$dateStr.zip"
+            val remoteUrl = baseUrl() + remoteName
+
+            // PUT 上传
+            val req = Request.Builder()
+                .url(remoteUrl)
+                .header("Authorization", authHeader())
+                .put(file.readBytes().toRequestBody("application/zip".toMediaType()))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful && resp.code != 201 && resp.code != 204) {
+                    error("WebDAV PUT ${resp.code}: ${resp.body?.string()?.take(200)}")
+                }
+            }
+
+            // 清理超过30天的旧备份
+            cleanupOldBackups()
+
+            remoteName
+        }
+    }
+
+    /** PROPFIND 列出远程备份文件。 */
+    suspend fun listRemote(): Result<List<RemoteBackup>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder()
+                .url(baseUrl())
+                .header("Authorization", authHeader())
+                .header("Depth", "1")
+                .method("PROPFIND", null)
+                .build()
+            val body = client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful && resp.code != 207) error("PROPFIND ${resp.code}")
+                resp.body?.string() ?: ""
+            }
+            // 简单 XML 解析提取 href + getlastmodified
+            val hrefPattern = Regex("<D:href>([^<]+)</D:href>", RegexOption.IGNORE_CASE)
+            val datePattern = Regex("<D:getlastmodified>([^<]+)</D:getlastmodified>", RegexOption.IGNORE_CASE)
+            val hrefs = hrefPattern.findAll(body).map { it.groupValues[1] }.toList()
+            val dates = datePattern.findAll(body).map { it.groupValues[1] }.toList()
+            hrefs.zip(dates).mapNotNull { (href, date) ->
+                val name = href.substringAfterLast('/')
+                if (name.startsWith("taobox_") && name.endsWith(".zip")) {
+                    RemoteBackup(name, href, date)
+                } else null
+            }.sortedByDescending { it.name }
+        }
+    }
+
+    /** 下载远程备份到本地临时文件。 */
+    suspend fun download(remote: RemoteBackup, context: Context): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            val fullUrl = if (remote.href.startsWith("http")) remote.href
+            else url.trimEnd('/') + remote.href
+            val req = Request.Builder()
+                .url(fullUrl)
+                .header("Authorization", authHeader())
+                .get()
+                .build()
+            val tmp = File(context.cacheDir, "restore_${remote.name}")
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) error("GET ${resp.code}")
+                tmp.outputStream().use { out -> resp.body?.byteStream()?.copyTo(out) }
+            }
+            tmp
+        }
+    }
+
+    private suspend fun cleanupOldBackups() {
+        val remotes = listRemote().getOrNull() ?: return
+        val cutoff = System.currentTimeMillis() - MAX_DAYS * 86400_000L
+        for (r in remotes) {
+            // 从文件名提取日期 taobox_YYYYMMDD.zip
+            val dateStr = r.name.removePrefix("taobox_").removeSuffix(".zip")
+            val ts = try { SimpleDateFormat("yyyyMMdd", Locale.US).parse(dateStr)?.time ?: 0L } catch (_: Exception) { 0L }
+            if (ts in 1..cutoff) {
+                val fullUrl = if (r.href.startsWith("http")) r.href else url.trimEnd('/') + r.href
+                val req = Request.Builder()
+                    .url(fullUrl)
+                    .header("Authorization", authHeader())
+                    .delete()
+                    .build()
+                runCatching { client.newCall(req).execute().close() }
+            }
+        }
+    }
+
+    data class RemoteBackup(val name: String, val href: String, val lastModified: String)
+}

@@ -534,6 +534,10 @@ fun PreferenceSettingsScreen(onNavigateBack: () -> Unit) {
                 }
             }
 
+            Spacer(Modifier.height(28.dp))
+
+            com.github.avbox.osc.backup.BackupSettingsSection()
+
             Spacer(Modifier.height(64.dp))
         }
     }
