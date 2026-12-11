@@ -349,15 +349,7 @@ fun DetailScreen(activity: DetailActivity, vm: DetailViewModel) {
     }
 
     LaunchedEffect(full) {
-        // 上游同款：Inline 来源的全屏等滑入动画走完再 applyFullscreen（转方向），
-        // 避免 FULL_SENSOR 立即触发旋转打断 slideAnim/morph 弹簧动画
-        if (!vm.fullscreenOriginIsInline()) activity.applyFullscreen(full)
-    }
-
-    LaunchedEffect(full, enteringFullscreen) {
-        if (vm.fullscreenOriginIsInline()) {
-            activity.applyFullscreen(full || enteringFullscreen)
-        }
+        activity.applyFullscreen(full)
     }
 
     LaunchedEffect(Unit) {

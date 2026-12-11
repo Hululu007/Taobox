@@ -662,9 +662,6 @@ class DetailViewModel : ViewModel(), TmdbPosterCache {
 
     private fun enterFullscreen() {
         val next = DetailFullScreenSlide.enter(slideState()) ?: return
-        // 上游同款：记录全屏来源（Detail/Inline），退出时按来源回退；
-        // 也供 DetailScreen 判断是否延迟 applyFullscreen（Inline 来源等滑入动画走完再转方向）
-        fullscreenOrigin = _playMode.value
         applySlideState(next)
         _playMode.value = DetailPlayMode.Fullscreen
     }
