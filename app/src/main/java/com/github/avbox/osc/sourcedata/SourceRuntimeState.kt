@@ -23,5 +23,7 @@ object SourceRuntimeState {
             sortCache.clear()
         }
         extendCache.clear()
+        // 上游同款：清运行时缓存时一并清详情内存缓存，换订阅/刷新配置后不残留旧源详情
+        DetailMemoryCache.global().clear()
     }
 }

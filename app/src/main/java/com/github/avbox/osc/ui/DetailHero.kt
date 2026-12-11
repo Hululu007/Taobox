@@ -223,6 +223,11 @@ internal fun DetailHero(
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
+    // 上游同款：morph 进度超过海报退役点(0.12)后，hero 图停绘、顶栏玻璃不再采样已退场的 hero
+    val playProgress = com.github.avbox.osc.ui.LocalDetailPlayProgress.current
+    val heroGlassActive by remember {
+        androidx.compose.runtime.derivedStateOf { playProgress() <= com.github.avbox.osc.ui.DetailHeroImageRetireProgress }
+    }
     val glassBackdrop = rememberLayerBackdrop(onDraw = { drawContent() })
     val circleColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = HeroCircleAlpha)
     val detail = rememberTmdbDetail(vm, title, altTitle, year)
@@ -318,6 +323,9 @@ internal fun DetailHero(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .drawWithContent {
+                        if (playProgress() <= com.github.avbox.osc.ui.DetailHeroImageRetireProgress) drawContent()
+                    }
                     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                     .drawWithContent {
                         drawContent()
@@ -350,7 +358,7 @@ internal fun DetailHero(
                     )
                 }
             }
-            CompositionLocalProvider(LocalTopBarGlassBackdrop provides glassBackdrop) {
+            CompositionLocalProvider(LocalTopBarGlassBackdrop provides glassBackdrop.takeIf { heroGlassActive }) {
                 DetailHeroTopActions(
                     onBack = onBack,
                     fallbackColor = circleColor,

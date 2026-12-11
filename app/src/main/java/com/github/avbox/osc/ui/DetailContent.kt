@@ -122,6 +122,7 @@ internal fun DetailContent(
     val currentSource = ApiConfig.get().getSource(vm.firstsourceKey)
     val displaySourceName = currentSource?.name ?: vm.firstsourceKey
     val heroRollPaused by vm.fullScreen.collectAsState()
+    val playModeNow by vm.playMode.collectAsState()
 
     LazyColumn(
         state = listState,
@@ -157,7 +158,7 @@ internal fun DetailContent(
                     onCollect = { vm.toggleCollect() },
                     onFollow = { followScheduleOpen = true },
                     vm = vm,
-                    rollPaused = heroRollPaused,
+                    rollPaused = heroRollPaused || playModeNow == DetailPlayMode.Inline,
                     modifier = Modifier
                         .fillMaxWidth()
                         .offset {
@@ -184,6 +185,7 @@ internal fun DetailContent(
                     onMusic = { activity.openMusicPlayer() },
                     onCast = { activity.openCast() },
                     onFollow = { followScheduleOpen = true },
+                    posterUrl = LocalDetailHeroImage.current,
                     posterAlpha = if (inlinePosterVisible) 1f else 0f,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -195,6 +197,9 @@ internal fun DetailContent(
                         .graphicsLayer {
                             alpha = ((progress() - DetailHeroFadeOutProgress) /
                                 (DetailInlineSettleProgress - DetailHeroFadeOutProgress)).coerceIn(0f, 1f)
+                        }
+                        .drawWithContent {
+                            if (progress() > DetailHeroFadeOutProgress) drawContent()
                         },
                 )
             }
@@ -322,6 +327,7 @@ private fun DetailInlineHeader(
     onMusic: () -> Unit,
     onCast: () -> Unit,
     onFollow: () -> Unit,
+    posterUrl: String = "",
     posterAlpha: Float = 1f,
     modifier: Modifier = Modifier,
 ) {
@@ -341,7 +347,7 @@ private fun DetailInlineHeader(
         Row(verticalAlignment = Alignment.Top) {
             com.github.avbox.osc.ui.components.VodPoster(
                 name = info.name,
-                pic = info.pic,
+                pic = posterUrl.ifEmpty { info.pic },
                 year = info.year,
                 altName = info.en,
                 size = com.github.avbox.osc.ui.components.PosterSize.THUMB,

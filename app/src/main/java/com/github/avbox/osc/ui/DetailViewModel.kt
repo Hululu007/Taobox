@@ -709,12 +709,12 @@ class DetailViewModel : ViewModel(), TmdbPosterCache {
         detailRetryJob?.cancel()
         detailRetryJob = viewModelScope.launch {
             delay(DETAIL_RETRY_DELAY_MS)
-            if (sourceKey == key && vodId == id) loadDetail(id, key)
+            if (sourceKey == key && vodId == id) loadDetail(id, key, force = true)
         }
         return true
     }
 
-    private fun loadDetail(vid: String, key: String) {
+    private fun loadDetail(vid: String, key: String, force: Boolean = false) {
         val requestToken = nextDetailRequestToken()
         vodId = vid.orEmpty()
         sourceKey = key.orEmpty()
@@ -725,6 +725,8 @@ class DetailViewModel : ViewModel(), TmdbPosterCache {
             onDetailUnavailable()
             return
         }
+        // 上游同款：强制刷新先失效缓存，retry 不再命中旧坏缓存
+        if (force) sourceViewModel.invalidateDetail(sourceKey, vodId)
         _pageState.value = PageState.Loading
         sourceViewModel.getDetail(sourceKey, vodId, false, requestToken)
     }
@@ -756,7 +758,7 @@ class DetailViewModel : ViewModel(), TmdbPosterCache {
     fun retry() {
         if (vodId.isEmpty()) return
         detailRetryTarget = null
-        loadDetail(vodId, sourceKey)
+        loadDetail(vodId, sourceKey, force = true)
         if (searchTitle.isNotEmpty() && !_sourcesSearching.value) startSourceSearch()
     }
 

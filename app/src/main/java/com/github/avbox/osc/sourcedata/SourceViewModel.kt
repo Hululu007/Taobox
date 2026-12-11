@@ -81,6 +81,11 @@ class SourceViewModel : ViewModel() {
         requestScope.launch(detailChain) { detailLoader.getDetail(sourceKey, urlid, fallback, requestToken) }
     }
 
+    /** 强制刷新前失效详情缓存（上游 SourceQueries.invalidateDetail 同款）。 */
+    fun invalidateDetail(sourceKey: String?, urlid: String) {
+        detailLoader.invalidate(sourceKey, urlid)
+    }
+
     fun cancelDetail() {
         detailChain.cancel()
         detailChain = SupervisorJob(rootJob)

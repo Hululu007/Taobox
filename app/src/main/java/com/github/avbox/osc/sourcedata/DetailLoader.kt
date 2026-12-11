@@ -29,6 +29,29 @@ class DetailLoader(
     // fallback（换源回退）请求不走缓存，确保拿到新源的真实响应。
     private val detailCache = DetailMemoryCache.global()
 
+    /** 强制刷新前失效缓存（上游 DetailLoader.invalidate 同款）：retry/force 路径不再命中旧坏缓存。 */
+    fun invalidate(sourceKey: String?, urlid: String) {
+        var key = sourceKey
+        var id = urlid
+        if (id.startsWith("push://") && ApiConfig.get().getSource(PushUrlParser.PUSH_AGENT) != null) {
+            var pushUrl = id.substring(7)
+            if (pushUrl.startsWith("b64:")) {
+                try {
+                    pushUrl = String(Base64.decode(pushUrl.substring(4), Base64.DEFAULT or Base64.URL_SAFE or Base64.NO_WRAP), Charsets.UTF_8)
+                } catch (e: UnsupportedEncodingException) {
+                    AppLog.e("SourceViewModel", e)
+                }
+            } else {
+                pushUrl = URLDecoder.decode(pushUrl)
+            }
+            key = if (PushUrlParser.isCastPushUrl(pushUrl)) PushUrlParser.PUSH_FALLBACK else PushUrlParser.PUSH_AGENT
+            id = pushUrl
+        } else if (PushUrlParser.PUSH_AGENT == key && PushUrlParser.isCastPushUrl(id)) {
+            key = PushUrlParser.PUSH_FALLBACK
+        }
+        detailCache.invalidate(DetailMemoryCache.key(key, id))
+    }
+
     suspend fun getDetail(sourceKey: String?, urlid: String) {
         getDetail(sourceKey, urlid, false)
     }
@@ -103,13 +126,32 @@ class DetailLoader(
             val body = json.orEmpty()
             AppLog.i("echo-detail-body key=" + sourceBean.key + " id=" + id + " len=" + body.length
                     + " fallback=" + fallback + " head=" + body.take(200).replace('\n', ' '))
-            if (!fallback && body.isNotEmpty()) detailCache.put(cacheKey, body)
-            resultParser.json(detailResult, json, sourceBean.key, "", requestToken)
+            // 上游同款：只有解析出非空剧集列表才写缓存，错误页/空壳不缓存60s
+            val parsed = resultParser.json(detailResult, json, sourceBean.key, "", requestToken)
+            if (!fallback && parsed?.movie?.videoList?.isNotEmpty() == true) {
+                detailCache.put(cacheKey, body)
+            }
         }
     }
 
     private suspend fun detailFromApi(sourceBean: SourceBean, id: String, fallback: Boolean, requestToken: Int?) {
         val type = sourceBean.type
+        val cacheKey = DetailMemoryCache.key(sourceBean.key, id)
+        // 上游同款：缓存查询提到 getFixUrl 之前——命中即返，不再先走可能联网的 extend 解析
+        if (!fallback) {
+            val cached = detailCache.get(cacheKey)
+            if (cached != null) {
+                com.github.avbox.osc.util.DiagLog.i("DETAIL", "cache hit api key=$cacheKey len=${cached.length}")
+                withContext(Dispatchers.IO) {
+                    if (type == 0) {
+                        resultParser.xml(detailResult, cached, sourceBean.key, "", requestToken)
+                    } else {
+                        resultParser.json(detailResult, cached, sourceBean.key, "", requestToken)
+                    }
+                }
+                return
+            }
+        }
 
         val extend = withContext(Dispatchers.IO) {
             if (fallback) {
@@ -120,22 +162,6 @@ class DetailLoader(
         }
 
         try {
-            val cacheKey = DetailMemoryCache.key(sourceBean.key, id)
-            // 非回退请求先查缓存
-            if (!fallback) {
-                val cached = detailCache.get(cacheKey)
-                if (cached != null) {
-                    com.github.avbox.osc.util.DiagLog.i("DETAIL", "cache hit api key=$cacheKey len=${cached.length}")
-                    withContext(Dispatchers.IO) {
-                        if (type == 0) {
-                            resultParser.xml(detailResult, cached, sourceBean.key, "", requestToken)
-                        } else {
-                            resultParser.json(detailResult, cached, sourceBean.key, "", requestToken)
-                        }
-                    }
-                    return
-                }
-            }
             val body = SourceHelper.siteGet(sourceBean) {
                 params("ac", if (type == 0) "videolist" else "detail")
                 params("ids", id)
@@ -144,12 +170,15 @@ class DetailLoader(
                 }
             }
             withContext(Dispatchers.IO) {
-                if (!fallback && !body.isNullOrEmpty()) detailCache.put(cacheKey, body)
-                if (type == 0) {
+                // 上游同款：只有解析出非空剧集列表才写缓存
+                val parsed = if (type == 0) {
                     resultParser.xml(detailResult, body, sourceBean.key, "", requestToken)
                 } else {
                     AppLog.i(body)
                     resultParser.json(detailResult, body, sourceBean.key, "", requestToken)
+                }
+                if (!fallback && parsed?.movie?.videoList?.isNotEmpty() == true) {
+                    detailCache.put(cacheKey, body)
                 }
             }
         } catch (e: CancellationException) {
