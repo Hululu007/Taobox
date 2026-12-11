@@ -428,10 +428,10 @@ fun DetailScreen(activity: DetailActivity, vm: DetailViewModel) {
                 if (!fullBox || exitingFullscreen) {
                     when (val state = pageState) {
                         is DetailViewModel.PageState.Loading -> {
-                            // 秒进：转圈半透明叠在封面背景上，不遮挡整页，感知"页面已出、数据在填"
-                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                ContainedLoadingIndicator(Modifier.size(56.dp))
-                            }
+                            // 秒进：Loading 态不显示转圈，封面背景已由 PosterBackdrop 渲染。
+                            // DetailContent 需要 vodUi.info 才渲染头部，Loading 时为 null，
+                            // 此处仅保留封面背景（intent 带来的 pendingPic），数据到了 Ready 再填充。
+                            // 视觉上"页面已出、海报已在"，无转圈等待感。
                         }
 
                         is DetailViewModel.PageState.Empty -> {
