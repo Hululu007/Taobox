@@ -103,8 +103,8 @@ object WebDavBackup {
                 resp.body?.string() ?: ""
             }
             // 简单 XML 解析提取 href + getlastmodified
-            val hrefPattern = Regex("<D:href>([^<]+)</D:href>", RegexOption.IGNORE_CASE)
-            val datePattern = Regex("<D:getlastmodified>([^<]+)</D:getlastmodified>", RegexOption.IGNORE_CASE)
+            val hrefPattern = Regex("<(?:[Dd]:)?href>([^<]+)</(?:[Dd]:)?href>", RegexOption.IGNORE_CASE)
+            val datePattern = Regex("<(?:[Dd]:)?getlastmodified>([^<]+)</(?:[Dd]:)?getlastmodified>", RegexOption.IGNORE_CASE)
             val hrefs = hrefPattern.findAll(body).map { it.groupValues[1] }.toList()
             val dates = datePattern.findAll(body).map { it.groupValues[1] }.toList()
             hrefs.zip(dates).mapNotNull { (href, date) ->

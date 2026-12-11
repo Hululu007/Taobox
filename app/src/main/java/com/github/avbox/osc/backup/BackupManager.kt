@@ -64,11 +64,7 @@ object BackupManager {
         val db = AppDataManager.get()
         val records = db.getVodRecordDao().getAll(null, Int.MAX_VALUE)
         val collects = db.getVodCollectDao().getAll()
-        val follows = db.getVodFollowDao().observeAll() // Flow → 取当前快照
-        // VodFollowDao 没有 suspend getAll，用 runBlocking 取 first
-        val followList = kotlinx.coroutines.runBlocking {
-            kotlinx.coroutines.flow.firstOrNull(db.getVodFollowDao().observeAll()) ?: emptyList()
-        }
+        val follows = db.getVodFollowDao().getAll()
 
         val meta = BackupMeta(
             appVersion = try {
@@ -77,7 +73,7 @@ object BackupManager {
             kvCount = kvMap.size,
             recordCount = records.size,
             collectCount = collects.size,
-            followCount = followList.size,
+            followCount = follows.size,
         )
 
         ZipOutputStream(file.outputStream().buffered()).use { zos ->
@@ -98,7 +94,7 @@ object BackupManager {
             zos.closeEntry()
 
             zos.putNextEntry(ZipEntry(FOLLOWS_FILE))
-            zos.write(gson.toJson(followList).toByteArray())
+            zos.write(gson.toJson(follows).toByteArray())
             zos.closeEntry()
         }
 
@@ -132,16 +128,20 @@ object BackupManager {
                     }
                     RECORDS_FILE -> {
                         val list: List<com.github.avbox.osc.data.VodRecord> = gson.fromJson(content, object : TypeToken<List<com.github.avbox.osc.data.VodRecord>>() {}.type)
+                        // 先清再插，避免id=0自增导致重复而非覆盖
+                        db.getVodRecordDao().deleteAll(null)
                         for (r in list) { r.id = 0; db.getVodRecordDao().insert(r) }
                         recordCount = list.size
                     }
                     COLLECTS_FILE -> {
                         val list: List<com.github.avbox.osc.data.VodCollect> = gson.fromJson(content, object : TypeToken<List<com.github.avbox.osc.data.VodCollect>>() {}.type)
+                        db.getVodCollectDao().deleteAll()
                         for (r in list) { r.id = 0; db.getVodCollectDao().insert(r) }
                         collectCount = list.size
                     }
                     FOLLOWS_FILE -> {
                         val list: List<com.github.avbox.osc.data.VodFollow> = gson.fromJson(content, object : TypeToken<List<com.github.avbox.osc.data.VodFollow>>() {}.type)
+                        db.getVodFollowDao().deleteAllRecords()
                         for (r in list) { r.id = 0; db.getVodFollowDao().insert(r) }
                         followCount = list.size
                     }
