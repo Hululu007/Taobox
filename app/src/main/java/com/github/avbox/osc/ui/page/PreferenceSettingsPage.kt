@@ -650,7 +650,7 @@ fun PreferenceSettingsScreen(onNavigateBack: () -> Unit) {
                                     com.github.avbox.osc.util.KV.put(com.github.avbox.osc.util.KVKeys.SPLASH_CUSTOM_VIDEO_MUTED, v)
                                 },
                             )
-                            Text("视频静音", color = MaterialTheme.colorScheme.onSurface)
+                            Text("视频静音")
                         }
                     }
                     if (splashEnabled) {
