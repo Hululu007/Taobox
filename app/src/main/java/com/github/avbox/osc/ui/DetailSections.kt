@@ -30,7 +30,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.painter.Painter
@@ -41,6 +40,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.github.avbox.osc.R
+import com.github.avbox.osc.ui.components.LocalTopBarGlassBackdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.colorControls
+import com.kyant.backdrop.effects.lens
 
 @Composable
 internal fun SectionTitleIcon(painter: Painter) {
@@ -87,30 +91,46 @@ internal val DetailItemHeight = 70.dp
 internal val DetailItemMinWidth = 160.dp
 internal val DetailItemWidth = 160.dp
 
-private const val DetailGlassGlossAlpha = 0.06f
-private const val DetailGlassHighlightTopAlpha = 0.35f
-private const val DetailGlassHighlightBottomAlpha = 0.06f
-
 @Composable
-internal fun Modifier.detailGlass(shape: Shape): Modifier = this
-    .clip(shape)
-    .background(detailCardColor())
-    .background(
-        Brush.verticalGradient(
-            0f to Color.White.copy(alpha = DetailGlassGlossAlpha),
-            0.45f to Color.Transparent,
-        ),
+internal fun Modifier.detailGlass(shape: Shape): Modifier {
+    // 与主页顶栏胶囊同款液态玻璃：采样页面背景（LocalTopBarGlassBackdrop），
+    // 受主题设置「应用效果」全部参数控制（开关/模糊/折射/色散/亮度对比饱和/透明度）。
+    // 只做材质，不加边框/高光描边；玻璃关闭或无背景时回退半透明卡片色。
+    val backdrop = LocalTopBarGlassBackdrop.current
+    val config = com.github.avbox.osc.ui.theme.LiquidGlassState.config
+    val glassEnabled = backdrop != null &&
+        config.controlsEnabled &&
+        android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+    if (!glassEnabled) {
+        return this.clip(shape).background(detailCardColor())
+    }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val blurPx = with(density) { config.blurDp.dp.toPx() }
+    val distortionPx = with(density) { config.distortionDp.dp.toPx() }
+    val supportsLens = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU
+    val containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(
+        alpha = 0.4f * config.containerAlphaScale,
     )
-    .border(
-        width = 1.dp,
-        brush = Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = DetailGlassHighlightTopAlpha),
-                Color.White.copy(alpha = DetailGlassHighlightBottomAlpha),
-            ),
-        ),
-        shape = shape,
+    return this.drawBackdrop(
+        backdrop = backdrop,
+        shape = { shape },
+        effects = {
+            colorControls(
+                brightness = config.contentBrightness,
+                contrast = config.contentContrast,
+                saturation = config.contentSaturation,
+            )
+            blur(blurPx)
+            if (supportsLens) {
+                val refraction = kotlin.math.min(distortionPx, size.minDimension / 2f)
+                lens(refraction, refraction, chromaticAberration = config.dispersion)
+            }
+        },
+        highlight = { com.kyant.backdrop.highlight.Highlight.Default },
+        shadow = { com.kyant.backdrop.shadow.Shadow(radius = 0.dp, color = Color.Transparent) },
+        onDrawSurface = { drawRect(containerColor) },
     )
+}
 
 @Composable
 internal fun DetailItemCard(

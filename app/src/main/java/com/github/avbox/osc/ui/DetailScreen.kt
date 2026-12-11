@@ -403,15 +403,18 @@ fun DetailScreen(activity: DetailActivity, vm: DetailViewModel) {
                     FlatScrollScrim(progress = { heroProgress })
                 }
             } else {
-                PosterBackdrop(
-                    pic = backdropSource,
-                    onImage = { image ->
-                        scope.launch {
-                            val seed = withContext(Dispatchers.Default) { ImagePalette.seedOf(image) }
-                            if (seed != null && backdropSeed == null) backdropSeed = seed
-                        }
-                    },
-                )
+                // 非 flat：封面背景也录进 pageBackdrop，详情卡片液态玻璃才有内容可采样
+                Box(modifier = Modifier.fillMaxSize().layerBackdrop(pageBackdrop)) {
+                    PosterBackdrop(
+                        pic = backdropSource,
+                        onImage = { image ->
+                            scope.launch {
+                                val seed = withContext(Dispatchers.Default) { ImagePalette.seedOf(image) }
+                                if (seed != null && backdropSeed == null) backdropSeed = seed
+                            }
+                        },
+                    )
+                }
             }
 
 
