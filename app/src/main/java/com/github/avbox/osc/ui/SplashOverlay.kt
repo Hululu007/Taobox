@@ -21,6 +21,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.github.avbox.osc.util.KV
 import com.github.avbox.osc.util.KVKeys
@@ -28,7 +29,7 @@ import kotlinx.coroutines.delay
 
 /**
  * 自定义启动画面：支持图片与视频。
- * 视频：Media3 PlayerView + RESIZE_MODE_CROP，等比放大裁剪铺满全屏（自动处理旋转/居中）。
+ * 视频：Media3 PlayerView + AspectRatioFrameLayout.RESIZE_MODE_ZOOM，等比放大裁剪铺满全屏（自动处理旋转/居中）。
  * 图片：ContentScale.FillBounds 拉伸铺满，不裁切、不丢失画面。
  * 期间任意点击可跳过；视频播完自动结束；图片按配置时长展示。
  */
@@ -84,8 +85,8 @@ fun SplashOverlay(onFinished: () -> Unit) {
                     p.playWhenReady = true
                     p.volume = if (videoMuted.value) 0f else 1f // 按设置决定静音
                     p.addListener(object : Player.Listener {
-                        override fun onPlayerStateChanged(state: Int, playWhenReady: Boolean) {
-                            if (state == Player.STATE_ENDED) finish()
+                        override fun onPlaybackStateChanged(playbackState: Int) {
+                            if (playbackState == Player.STATE_ENDED) finish()
                         }
                     })
                 }
@@ -96,7 +97,7 @@ fun SplashOverlay(onFinished: () -> Unit) {
                 factory = { ctx ->
                     PlayerView(ctx).apply {
                         player = exoPlayer
-                        setResizeMode(PlayerView.RESIZE_MODE_CROP)
+                        setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_ZOOM)
                         useController = false
                         setOnClickListener { finish() }
                     }
