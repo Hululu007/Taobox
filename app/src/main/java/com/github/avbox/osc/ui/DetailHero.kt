@@ -241,13 +241,15 @@ internal fun DetailHero(
         .map { it.trim() }
         .filter { it.isNotEmpty() }
         .joinToString(MetaSeparator)
+    // TMDB genres 优先（同源上游有类型就是因为TMDB开着）；源站type_name为空时回退TMDB
+    val tmdbGenres = detail?.genres?.takeIf { it.isNotEmpty() }?.joinToString(MetaSeparator)
     val metaTail = listOfNotNull(
         note?.trim().orEmpty().takeIf { it.isNotEmpty() && !isRatingNote(it) },
         year.takeIf { it > 0 }?.toString(),
         area?.takeIf { it.isNotBlank() },
     ).joinToString(MetaSeparator)
     // 上游截图样式：类型单独一行显示在更新集数下方，不拼进评分行
-    val typesLine = types.takeIf { it.isNotEmpty() }
+    val typesLine = tmdbGenres ?: types.takeIf { it.isNotEmpty() }
     val aiSummary by vm.aiSummary.collectAsStateWithLifecycle()
     val rawDescription = detail?.overview?.takeIf { it.isNotBlank() }
         ?: description?.takeIf { it.isNotBlank() }
