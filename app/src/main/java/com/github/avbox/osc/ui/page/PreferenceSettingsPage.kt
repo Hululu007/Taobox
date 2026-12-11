@@ -650,7 +650,14 @@ fun PreferenceSettingsScreen(onNavigateBack: () -> Unit) {
                                     com.github.avbox.osc.util.KV.put(com.github.avbox.osc.util.KVKeys.SPLASH_CUSTOM_VIDEO_MUTED, v)
                                 },
                             )
-                            Text("视频静音")
+                            androidx.compose.material3.TextButton(
+                                onClick = {
+                                    val v = !splashMuted.value
+                                    splashMuted.value = v
+                                    com.github.avbox.osc.util.KV.put(com.github.avbox.osc.util.KVKeys.SPLASH_CUSTOM_VIDEO_MUTED, v)
+                                },
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+                            ) { Text("视频静音") }
                         }
                     }
                     if (splashEnabled) {
