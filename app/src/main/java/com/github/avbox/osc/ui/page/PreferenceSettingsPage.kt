@@ -620,6 +620,8 @@ fun PreferenceSettingsScreen(onNavigateBack: () -> Unit) {
                 splashDialog = false
             }
         }
+        val splashIsVideo = com.github.avbox.osc.util.KV.get(com.github.avbox.osc.util.KVKeys.SPLASH_CUSTOM_IS_VIDEO, false)
+        val splashMuted = remember { mutableStateOf(com.github.avbox.osc.util.KV.get(com.github.avbox.osc.util.KVKeys.SPLASH_CUSTOM_VIDEO_MUTED, true)) }
         AVBoxAlertDialog(
             onDismissRequest = { splashDialog = false },
             title = { Text("自定义启动画面") },
@@ -630,6 +632,19 @@ fun PreferenceSettingsScreen(onNavigateBack: () -> Unit) {
                     Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) {
                         TextButton(onClick = { pickImg.launch("image/*") }) { Text("选图片") }
                         TextButton(onClick = { pickVideo.launch("video/*") }) { Text("选视频") }
+                    }
+                    if (splashIsVideo) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.clickable {
+                                val v = !splashMuted.value
+                                splashMuted.value = v
+                                com.github.avbox.osc.util.KV.put(com.github.avbox.osc.util.KVKeys.SPLASH_CUSTOM_VIDEO_MUTED, v)
+                            },
+                        ) {
+                            androidx.compose.material3.Checkbox(checked = splashMuted.value, onCheckedChange = {})
+                            Text("视频静音")
+                        }
                     }
                     if (splashEnabled) {
                         Spacer(Modifier.height(4.dp))

@@ -63,6 +63,8 @@ object KVKeys {
     const val SPLASH_CUSTOM_URI = "splash_custom_uri"
     const val SPLASH_CUSTOM_IS_VIDEO = "splash_custom_is_video"
     const val SPLASH_CUSTOM_DURATION_MS = "splash_custom_duration_ms"
+    /** 启动视频是否静音（默认静音） */
+    const val SPLASH_CUSTOM_VIDEO_MUTED = "splash_custom_video_muted"
     /** assrt.net 的 API token（充值后填这里）。 */
     const val SUBTITLE_API_TOKEN = "subtitle_api_token"
     const val SUBTITLE_EXO_SCALE = "subtitle_exo_scale"

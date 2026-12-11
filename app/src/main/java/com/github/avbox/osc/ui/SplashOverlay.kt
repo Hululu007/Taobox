@@ -59,6 +59,10 @@ fun SplashOverlay(onFinished: () -> Unit) {
     }
 
     val uri = remember { Uri.parse(uriStr.value) }
+    val videoMuted = remember { mutableStateOf(KV.get(KVKeys.SPLASH_CUSTOM_VIDEO_MUTED, true)) }
+    LaunchedEffect(Unit) {
+        videoMuted.value = KV.get(KVKeys.SPLASH_CUSTOM_VIDEO_MUTED, true)
+    }
     val visible = remember { mutableStateOf(true) }
     val finish = { visible.value = false; onFinished() }
 
@@ -78,7 +82,7 @@ fun SplashOverlay(onFinished: () -> Unit) {
                     p.setMediaItem(MediaItem.fromUri(uri))
                     p.prepare()
                     p.playWhenReady = true
-                    p.volume = 0f // 启动视频默认静音
+                    p.volume = if (videoMuted.value) 0f else 1f // 按设置决定静音
                     p.addListener(object : Player.Listener {
                         override fun onPlayerStateChanged(state: Int, playWhenReady: Boolean) {
                             if (state == Player.STATE_ENDED) finish()
