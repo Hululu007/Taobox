@@ -244,9 +244,13 @@ internal fun DetailHero(
     // TMDB genres 优先（同源上游有类型就是因为TMDB开着）；源站type_name为空时回退TMDB
     val tmdbGenres = detail?.genres?.takeIf { it.isNotEmpty() }?.joinToString(MetaSeparator)
     // 第一行：评分 · 年份 · 地区（不含note/时长/集数）
+    // 有的源(如立播)vod_area/vod_year返回类型文字而非真实年份地区，过滤掉与类型相同的内容
+    val typesNormalized = (tmdbGenres ?: types).orEmpty().replace(Regex("[,，、/|;；\\s·]+"), "")
     val metaTail = listOfNotNull(
         year.takeIf { it > 0 }?.toString(),
-        area?.takeIf { it.isNotBlank() },
+        area?.takeIf { it.isNotBlank() }?.takeIf { a ->
+            typesNormalized.isEmpty() || a.replace(Regex("[,，、/|;；\\s·]+"), "") != typesNormalized
+        },
     ).joinToString(MetaSeparator)
     // 第二行：电影时长或电视剧更新集数（源站note字段，排除纯评分和与类型重复的内容）
     val noteLine = note?.trim()?.takeIf { it.isNotEmpty() && !isRatingNote(it) }
