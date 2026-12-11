@@ -641,9 +641,16 @@ fun PreferenceSettingsScreen(onNavigateBack: () -> Unit) {
                                 splashMuted.value = v
                                 com.github.avbox.osc.util.KV.put(com.github.avbox.osc.util.KVKeys.SPLASH_CUSTOM_VIDEO_MUTED, v)
                             },
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                         ) {
-                            androidx.compose.material3.Checkbox(checked = splashMuted.value, onCheckedChange = {})
-                            Text("视频静音")
+                            androidx.compose.material3.Checkbox(
+                                checked = splashMuted.value,
+                                onCheckedChange = { v ->
+                                    splashMuted.value = v
+                                    com.github.avbox.osc.util.KV.put(com.github.avbox.osc.util.KVKeys.SPLASH_CUSTOM_VIDEO_MUTED, v)
+                                },
+                            )
+                            Text("视频静音", color = MaterialTheme.colorScheme.onSurface)
                         }
                     }
                     if (splashEnabled) {
