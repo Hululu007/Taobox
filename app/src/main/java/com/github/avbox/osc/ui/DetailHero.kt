@@ -248,8 +248,14 @@ internal fun DetailHero(
         year.takeIf { it > 0 }?.toString(),
         area?.takeIf { it.isNotBlank() },
     ).joinToString(MetaSeparator)
-    // 第二行：电影时长或电视剧更新集数（源站note字段，排除纯评分）
+    // 第二行：电影时长或电视剧更新集数（源站note字段，排除纯评分和与类型重复的内容）
     val noteLine = note?.trim()?.takeIf { it.isNotEmpty() && !isRatingNote(it) }
+        ?.takeIf { remark ->
+            // 有的源vod_remarks返回类型文字而非时长/集数，与第三行重复，过滤掉
+            val remarkNormalized = remark.replace(Regex("[,，、/|;；\\s·]+"), "")
+            val typesNormalized = (tmdbGenres ?: types).orEmpty().replace(Regex("[,，、/|;；\\s·]+"), "")
+            typesNormalized.isEmpty() || remarkNormalized != typesNormalized
+        }
     // 第三行：类型（TMDB genres优先，回退源站type）
     val typesLine = tmdbGenres ?: types.takeIf { it.isNotEmpty() }
     val aiSummary by vm.aiSummary.collectAsStateWithLifecycle()
