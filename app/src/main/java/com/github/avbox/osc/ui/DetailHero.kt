@@ -243,12 +243,14 @@ internal fun DetailHero(
         .joinToString(MetaSeparator)
     // TMDB genres 优先（同源上游有类型就是因为TMDB开着）；源站type_name为空时回退TMDB
     val tmdbGenres = detail?.genres?.takeIf { it.isNotEmpty() }?.joinToString(MetaSeparator)
+    // 第一行：评分 · 年份 · 地区（不含note/时长/集数）
     val metaTail = listOfNotNull(
-        note?.trim().orEmpty().takeIf { it.isNotEmpty() && !isRatingNote(it) },
         year.takeIf { it > 0 }?.toString(),
         area?.takeIf { it.isNotBlank() },
     ).joinToString(MetaSeparator)
-    // 上游截图样式：类型单独一行显示在更新集数下方，不拼进评分行
+    // 第二行：电影时长或电视剧更新集数（源站note字段，排除纯评分）
+    val noteLine = note?.trim()?.takeIf { it.isNotEmpty() && !isRatingNote(it) }
+    // 第三行：类型（TMDB genres优先，回退源站type）
     val typesLine = tmdbGenres ?: types.takeIf { it.isNotEmpty() }
     val aiSummary by vm.aiSummary.collectAsStateWithLifecycle()
     val rawDescription = detail?.overview?.takeIf { it.isNotBlank() }
@@ -300,6 +302,7 @@ internal fun DetailHero(
                 DetailHeroInfoBlock(
                     ratingText = ratingText,
                     metaTail = metaTail,
+                    noteLine = noteLine,
                     typesLine = typesLine,
                     descriptionText = descriptionText,
                     descriptionExpanded = descriptionExpanded,
@@ -394,6 +397,7 @@ internal fun DetailHero(
         DetailHeroInfoBlock(
             ratingText = ratingText,
             metaTail = metaTail,
+            noteLine = noteLine,
             typesLine = typesLine,
             descriptionText = descriptionText,
             descriptionExpanded = descriptionExpanded,
@@ -442,6 +446,7 @@ private fun DetailHeroTopActions(
 private fun DetailHeroInfoBlock(
     ratingText: String?,
     metaTail: String,
+    noteLine: String? = null,
     typesLine: String? = null,
     descriptionText: String?,
     descriptionExpanded: Boolean,
@@ -467,7 +472,20 @@ private fun DetailHeroInfoBlock(
         if (ratingText != null || metaTail.isNotEmpty()) {
             DetailHeroRatingLine(rating = ratingText, tail = metaTail, color = captionColor)
         }
-        // 类型单独一行，紧跟评分/更新集数下方（上游截图样式）
+        // 第二行：电影时长或电视剧更新集数
+        if (!noteLine.isNullOrEmpty()) {
+            Text(
+                text = noteLine,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Medium,
+                color = captionColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center,
+            )
+        }
+        // 第三行：类型
         if (!typesLine.isNullOrEmpty()) {
             Text(
                 text = typesLine,
