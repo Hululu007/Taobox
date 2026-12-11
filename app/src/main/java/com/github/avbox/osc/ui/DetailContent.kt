@@ -213,7 +213,7 @@ internal fun DetailContent(
 
         // 类型紧跟更新集数下一行（上游布局）：不再沉底到演员阵容之后
         item(key = "tmdb_genres") {
-            TmdbGenreSection(vm, info.name, info.en, info.year)
+            TmdbGenreSection(vm, info.name, info.en, info.year, fallbackType = info.type)
         }
 
         if (flags.isNotEmpty()) {

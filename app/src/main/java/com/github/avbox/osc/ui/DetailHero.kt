@@ -231,9 +231,11 @@ internal fun DetailHero(
     val glassBackdrop = rememberLayerBackdrop(onDraw = { drawContent() })
     val circleColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = HeroCircleAlpha)
     val detail = rememberTmdbDetail(vm, title, altTitle, year)
+    // TMDB 评分优先；未开启/无数据时回退源站 note（纯数字或含评分标记），保证星级始终可见
     val ratingText = detail?.rating
         ?.takeIf { it > 0.0 }
         ?.let { String.format(Locale.US, "%.1f", it) }
+        ?: note?.trim()?.takeIf { isRatingNote(it) }
     val types = type.orEmpty()
         .split(TypeSeparators)
         .map { it.trim() }

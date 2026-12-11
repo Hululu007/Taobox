@@ -130,7 +130,7 @@ internal fun Modifier.detailGlass(shape: Shape): Modifier {
                 lens(refraction, refraction, chromaticAberration = config.dispersion)
             }
         },
-        highlight = { com.kyant.backdrop.highlight.Highlight.Default },
+        highlight = null,
         shadow = { com.kyant.backdrop.shadow.Shadow(radius = 0.dp, color = Color.Transparent) },
         onDrawSurface = { drawRect(containerColor) },
     )

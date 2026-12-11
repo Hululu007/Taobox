@@ -67,9 +67,13 @@ internal fun TmdbCastSection(vm: DetailViewModel, name: String?, altName: String
 }
 
 @Composable
-internal fun TmdbGenreSection(vm: DetailViewModel, name: String?, altName: String?, year: Int) {
-    val detail = rememberTmdbDetail(vm, name, altName, year) ?: return
-    if (detail.genres.isEmpty()) return
+internal fun TmdbGenreSection(vm: DetailViewModel, name: String?, altName: String?, year: Int, fallbackType: String? = null) {
+    val detail = rememberTmdbDetail(vm, name, altName, year)
+    // TMDB 未开启/无数据时回退源站 type 字段，保证类型区块始终可见
+    val genres = detail?.genres?.takeIf { it.isNotEmpty() }
+        ?: fallbackType?.split(Regex("[,，、/|;；]+"))?.map { it.trim() }?.filter { it.isNotEmpty() }
+        ?: return
+    if (genres.isEmpty()) return
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -93,7 +97,7 @@ internal fun TmdbGenreSection(vm: DetailViewModel, name: String?, altName: Strin
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            items(detail.genres) { genre -> TmdbGenreChip(genre) }
+            items(genres) { genre -> TmdbGenreChip(genre) }
         }
     }
 }
