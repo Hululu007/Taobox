@@ -211,6 +211,11 @@ internal fun DetailContent(
             }
         }
 
+        // 类型紧跟更新集数下一行（上游布局）：不再沉底到演员阵容之后
+        item(key = "tmdb_genres") {
+            TmdbGenreSection(vm, info.name, info.en, info.year)
+        }
+
         if (flags.isNotEmpty()) {
             item(key = "flags") {
                 Column(
@@ -266,10 +271,6 @@ internal fun DetailContent(
 
         item(key = "tmdb_info") {
             TmdbCastSection(vm, info.name, info.en, info.year)
-        }
-
-        item(key = "tmdb_genres") {
-            TmdbGenreSection(vm, info.name, info.en, info.year)
         }
     }
 

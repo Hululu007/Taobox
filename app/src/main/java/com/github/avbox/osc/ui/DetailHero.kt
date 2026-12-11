@@ -560,13 +560,12 @@ private fun HeroCircleButton(
     contentDescription: String,
     selected: Boolean,
     onClick: () -> Unit,
-    shape: androidx.compose.ui.graphics.Shape = CircleShape,
+    @Suppress("UNUSED_PARAMETER") shape: androidx.compose.ui.graphics.Shape = CircleShape,
 ) {
     Box(
         modifier = Modifier
             .size(HeroCircleButtonSize)
-            .playerPressEffect(onTap = onClick)
-            .detailGlass(shape),
+            .playerPressEffect(onTap = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
