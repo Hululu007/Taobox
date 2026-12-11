@@ -243,24 +243,39 @@ internal fun DetailHero(
         .joinToString(MetaSeparator)
     // TMDB genres 优先（同源上游有类型就是因为TMDB开着）；源站type_name为空时回退TMDB
     val tmdbGenres = detail?.genres?.takeIf { it.isNotEmpty() }?.joinToString(MetaSeparator)
-    // 第一行：评分 · 年份 · 地区（不含note/时长/集数）
-    // 有的源(如立播)vod_area返回类型文字而非真实地区。
-    // 判定: area含分隔符(逗号/中点等)且分割后≥2个词→视为类型列表,不显示。
-    // 正常地区("大陆"/"英国"/"美国")是单个词,不受影响。
+    // 第一行：评分 · 年份 · 地区
+    // year: parseInt已在AbsJson处理,非数字→0→不显示;有效年份1900-2100才显示
+    // area: 白名单匹配已知地区词,防止立播等源把类型文字塞进area字段
+    val validArea = area?.trim()?.takeIf { it.isNotEmpty() }?.takeIf { a ->
+        val regionWords = setOf(
+            "大陆", "中国大陆", "中国", "内地", "国产", "华语",
+            "美国", "英国", "法国", "德国", "日本", "韩国", "印度", "泰国",
+            "加拿大", "澳大利亚", "意大利", "西班牙", "俄罗斯", "巴西",
+            "墨西哥", "阿根廷", "瑞典", "挪威", "丹麦", "芬兰", "波兰",
+            "荷兰", "比利时", "瑞士", "奥地利", "爱尔兰", "新西兰",
+            "土耳其", "以色列", "伊朗", "越南", "菲律宾", "印尼", "马来西亚",
+            "新加坡", "南非", "埃及", "尼日利亚", "哥伦比亚", "智利",
+            "香港", "台湾", "港台", "港澳", "欧美", "日韩", "东南亚",
+            "Europe", "USA", "UK", "Japan", "Korea", "France", "Germany",
+            "India", "Thailand", "Canada", "Australia", "Italy", "Spain",
+        )
+        // 精确匹配或包含已知地区词(如"中国大陆"/"美国/英国")
+        regionWords.any { a.contains(it, ignoreCase = true) }
+    }
     val metaTail = listOfNotNull(
-        year.takeIf { it > 0 }?.toString(),
-        area?.takeIf { it.isNotBlank() }?.takeIf { a ->
-            val parts = a.split(Regex("[,，、/|;；·]+")).map { it.trim() }.filter { it.isNotEmpty() }
-            parts.size < 2
-        },
+        year.takeIf { it in 1900..2100 }?.toString(),
+        validArea,
     ).joinToString(MetaSeparator)
-    // 第二行：电影时长或电视剧更新集数（源站note字段，排除纯评分和类型列表）
-    val noteLine = note?.trim()?.takeIf { it.isNotEmpty() && !isRatingNote(it) }
-        ?.takeIf { remark ->
-            // 有的源vod_remarks返回类型文字而非时长/集数，含分隔符且≥2词视为类型列表
-            val parts = remark.split(Regex("[,，、/|;；·]+")).map { it.trim() }.filter { it.isNotEmpty() }
-            parts.size < 2
-        }
+    // 第二行：电影时长或电视剧更新集数或上映日期
+    // 只接受明确的时间/集数格式,拒绝类型列表和其他无关文字
+    val noteLine = note?.trim()?.takeIf { it.isNotEmpty() && !isRatingNote(it) }?.takeIf { n ->
+        // 时长 HH:MM:SS 或 MM:SS
+        Regex("\\d{1,2}:\\d{2}(:\\d{2})?").containsMatchIn(n) ||
+        // 更新集数: 更新至/第X集/全X集/共X集/X集全
+        Regex("(更新至|第\\d+集|全\\d+集|共\\d+集|\\d+集全|连载至|更至)").containsMatchIn(n) ||
+        // 上映日期: 上映/YYYY-MM-DD/YYYY年
+        Regex("(上映|\\d{4}-\\d{2}-\\d{2}|\\d{4}年)").containsMatchIn(n)
+    }
     // 第三行：类型（TMDB genres优先，回退源站type）
     val typesLine = tmdbGenres ?: types.takeIf { it.isNotEmpty() }
     val aiSummary by vm.aiSummary.collectAsStateWithLifecycle()
