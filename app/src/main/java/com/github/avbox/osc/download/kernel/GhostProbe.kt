@@ -71,6 +71,9 @@ object GhostProbe {
             .followRedirects(true)
             .followSslRedirects(true)
             .retryOnConnectionFailure(true)
+            // 复用 App 的代理规则，探测/测速与实际下载走同一链路
+            .proxySelector(com.github.avbox.osc.net.HttpClients.proxySelector())
+            .proxyAuthenticator(com.github.avbox.osc.net.HttpClients.proxyAuthenticator())
             .build()
     }
 

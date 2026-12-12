@@ -75,6 +75,9 @@ class GhostDownloader(
         .followRedirects(true)
         .followSslRedirects(true)
         .retryOnConnectionFailure(true)
+        // 复用 App 的代理规则（ProxyRule/OkProxySelector），别自建一套
+        .proxySelector(com.github.avbox.osc.net.HttpClients.proxySelector())
+        .proxyAuthenticator(com.github.avbox.osc.net.HttpClients.proxyAuthenticator())
         .connectionPool(okhttp3.ConnectionPool(64, 5, java.util.concurrent.TimeUnit.MINUTES))
         .dispatcher(
             okhttp3.Dispatcher().apply {
