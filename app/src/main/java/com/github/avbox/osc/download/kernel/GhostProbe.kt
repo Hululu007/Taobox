@@ -181,7 +181,9 @@ object GhostProbe {
             client.newCall(req.build()).execute().use { resp ->
                 if (resp.code !in setOf(200, 206, 416)) return@runCatching null
                 val map = HashMap<String, String>()
-                resp.headers.forEach { entry -> map[entry.key.lowercase()] = entry.value }
+                resp.headers.names().forEach { name ->
+                    resp.headers[name]?.let { map[name.lowercase()] = it }
+                }
                 Triple(resp.code, map, resp.request.url.toString())
             }
         }.getOrNull()
