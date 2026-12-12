@@ -242,9 +242,10 @@ object BackupManager {
             progress?.onProgress(90, "打包完成")
 
             // 清理旧本地备份（内部存储）
+            val keepCount = if (onlyLatest) 1 else MAX_LOCAL_BACKUPS
             internalDir.listFiles()?.filter { it.name.startsWith("taobox_backup_") && it.extension == "zip" }
                 ?.sortedByDescending { it.lastModified() }
-                ?.drop(MAX_LOCAL_BACKUPS)
+                ?.drop(keepCount)
                 ?.forEach { it.delete() }
 
             // 如果选了自定义SAF目录，通过ContentResolver复制过去（避免EPERM）
@@ -254,13 +255,24 @@ object BackupManager {
                     val treeUri = android.net.Uri.parse(custom)
                     val tree = androidx.documentfile.provider.DocumentFile.fromTreeUri(context, treeUri)
                     if (tree != null && tree.canWrite()) {
-                        tree.findFile(fileName)?.delete()
+                        // onlyLatest时先删SAF里所有旧备份
+                        if (onlyLatest) {
+                            tree.listFiles().filter { it.isFile && it.name?.startsWith("taobox_backup_") == true && it.name?.endsWith(".zip") == true }
+                                .forEach { it.delete() }
+                        } else {
+                            tree.findFile(fileName)?.delete()
+                        }
                         val dest = tree.createFile("application/zip", fileName)
                         if (dest != null) {
                             context.contentResolver.openOutputStream(dest.uri)?.use { out ->
                                 file.inputStream().use { it.copyTo(out) }
                             }
                         }
+                        // SAF也按keepCount清理
+                        tree.listFiles().filter { it.isFile && it.name?.startsWith("taobox_backup_") == true && it.name?.endsWith(".zip") == true }
+                            .sortedByDescending { it.lastModified() }
+                            .drop(keepCount)
+                            .forEach { it.delete() }
                     }
                 } catch (_: Exception) { /* SAF复制失败不影响内部备份 */ }
             }
@@ -355,19 +367,14 @@ object BackupManager {
     data class RestoreResult(val kvCount: Int, val recordCount: Int, val collectCount: Int, val followCount: Int)
 
     fun localBackups(context: Context): List<File> {
-        // 内部存储备份始终列出
-        val internal = File(context.filesDir, BACKUP_DIR).listFiles()
-            ?.filter { it.name.startsWith("taobox_backup_") && it.extension == "zip" }
-            ?: emptyList()
-        // SAF自定义目录通过DocumentFile列出（返回虚拟File用于显示，恢复时用ContentResolver读）
         val custom = customBackupDir
+        // 有SAF自选目录时只列SAF（内部存储是中转副本，不重复显示）
         if (custom.isNotBlank() && custom.startsWith("content://")) {
             try {
                 val tree = androidx.documentfile.provider.DocumentFile.fromTreeUri(context, android.net.Uri.parse(custom))
                 val safFiles = tree?.listFiles()?.filter {
                     it.isFile && it.name?.startsWith("taobox_backup_") == true && it.name?.endsWith(".zip") == true
                 }?.mapNotNull { doc ->
-                    // 用cacheDir临时文件映射SAF文档，恢复时按需下载
                     val tmp = File(context.cacheDir, "saf_${doc.name}")
                     if (!tmp.exists()) {
                         context.contentResolver.openInputStream(doc.uri)?.use { input ->
@@ -376,10 +383,14 @@ object BackupManager {
                     }
                     if (tmp.exists()) tmp else null
                 } ?: emptyList()
-                return (internal + safFiles).sortedByDescending { it.lastModified() }
+                return safFiles.sortedByDescending { it.lastModified() }
             } catch (_: Exception) {}
         }
-        return internal.sortedByDescending { it.lastModified() }
+        // 无SAF时列内部存储
+        return File(context.filesDir, BACKUP_DIR).listFiles()
+            ?.filter { it.name.startsWith("taobox_backup_") && it.extension == "zip" }
+            ?.sortedByDescending { it.lastModified() }
+            ?: emptyList()
     }
 
     private fun aesEncrypt(plain: String): String {
