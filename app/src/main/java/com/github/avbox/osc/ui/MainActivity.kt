@@ -107,6 +107,16 @@ class MainActivity : BaseActivity() {
             com.github.avbox.osc.backup.BackupManager.shouldAutoBackup()) {
             kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching {
+                    // 同天去重：云端已有今天备份则跳过（开关控制）
+                    if (com.github.avbox.osc.backup.BackupManager.skipExisting) {
+                        val dateStr = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date())
+                        val deviceName = android.os.Build.MODEL.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+                        val remoteName = "taobox_${dateStr}_${deviceName}.zip"
+                        if (com.github.avbox.osc.backup.WebDavBackup.hasBackup(remoteName)) {
+                            com.github.avbox.osc.backup.BackupManager.markAutoBackupDone()
+                            return@launch
+                        }
+                    }
                     val file = com.github.avbox.osc.backup.BackupManager.createBackup(applicationContext)
                     com.github.avbox.osc.backup.WebDavBackup.upload(applicationContext, file).getOrThrow()
                     com.github.avbox.osc.backup.BackupManager.markAutoBackupDone()

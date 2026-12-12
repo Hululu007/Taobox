@@ -105,6 +105,17 @@ fun BackupSettingsSection() {
                         dailyOnly = it; com.github.avbox.osc.backup.BackupManager.dailyOnly = it
                     })
                 }
+                Spacer(Modifier.height(4.dp))
+                var skipExisting by remember { mutableStateOf(com.github.avbox.osc.backup.BackupManager.skipExisting) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("同天已有备份则跳过", style = MaterialTheme.typography.bodyMedium)
+                        Text("关闭则每次都上传覆盖", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = skipExisting, onCheckedChange = {
+                        skipExisting = it; com.github.avbox.osc.backup.BackupManager.skipExisting = it
+                    })
+                }
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(value = webdavUrl, onValueChange = {}, label = { Text("服务器地址") }, readOnly = true,
                     modifier = Modifier.fillMaxWidth(),

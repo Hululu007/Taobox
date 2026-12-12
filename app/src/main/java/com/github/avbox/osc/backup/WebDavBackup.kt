@@ -98,6 +98,19 @@ object WebDavBackup {
         }
     }
 
+    /** 检查云端是否已有指定文件名的备份（PROPFIND Depth:0） */
+    suspend fun hasBackup(remoteName: String): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder()
+                .url(baseUrl() + remoteName)
+                .header("Authorization", authHeader())
+                .header("Depth", "0")
+                .method("PROPFIND", null)
+                .build()
+            client.newCall(req).execute().use { it.isSuccessful || it.code == 207 }
+        }.getOrDefault(false)
+    }
+
     /** 确保远程目录存在，不存在则 MKCOL 创建（参考 legado_NG makeAsDir） */
     private suspend fun ensureRemoteDir() {
         val dirUrl = baseUrl()

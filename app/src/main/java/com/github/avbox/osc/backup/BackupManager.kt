@@ -35,6 +35,7 @@ object BackupManager {
     private const val MAX_LOCAL_BACKUPS = 10
     private const val LAST_AUTO_BACKUP_KEY = "last_auto_backup_ts"
     private const val AUTO_BACKUP_DAILY_ONLY_KEY = "auto_backup_daily_only"
+    private const val AUTO_BACKUP_SKIP_EXISTING_KEY = "auto_backup_skip_existing"
 
     // 防并发备份（参考 legado_NG Backup.mutex）
     private val mutex = kotlinx.coroutines.sync.Mutex()
@@ -43,6 +44,11 @@ object BackupManager {
     var dailyOnly: Boolean
         get() = com.github.avbox.osc.util.KV.get(AUTO_BACKUP_DAILY_ONLY_KEY, true)
         set(v) { com.github.avbox.osc.util.KV.put(AUTO_BACKUP_DAILY_ONLY_KEY, v) }
+
+    /** 同天去重开关：true=云端已有今天备份则跳过，false=每次都上传覆盖 */
+    var skipExisting: Boolean
+        get() = com.github.avbox.osc.util.KV.get(AUTO_BACKUP_SKIP_EXISTING_KEY, true)
+        set(v) { com.github.avbox.osc.util.KV.put(AUTO_BACKUP_SKIP_EXISTING_KEY, v) }
 
     /** 每天最多自动备份一次（dailyOnly=true时生效） */
     fun shouldAutoBackup(): Boolean {
