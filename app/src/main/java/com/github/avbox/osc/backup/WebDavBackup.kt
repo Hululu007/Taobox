@@ -98,6 +98,25 @@ object WebDavBackup {
         }
     }
 
+    /** 认证预检：PROPFIND Depth:0 验证凭据有效（参考 legado_NG WebDav.check） */
+    suspend fun checkAuth(): Result<Boolean> = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder()
+                .url(baseUrl())
+                .header("Authorization", authHeader())
+                .header("Depth", "0")
+                .method("PROPFIND", null)
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.code == 401 || resp.code == 403) {
+                    pass = ""
+                    error("认证失败(${resp.code})，请重新填写密码/应用授权码")
+                }
+                resp.isSuccessful || resp.code == 207
+            }
+        }
+    }
+
     /** 检查云端是否已有指定文件名的备份（PROPFIND Depth:0） */
     suspend fun hasBackup(remoteName: String): Boolean = withContext(Dispatchers.IO) {
         runCatching {

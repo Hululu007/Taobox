@@ -1,9 +1,9 @@
 package com.github.avbox.osc.backup
 
 import android.content.Context
+import android.util.Base64
 import com.github.avbox.osc.data.AppDataManager
 import com.github.avbox.osc.util.KV
-import com.github.avbox.osc.util.KVKeys
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.google.gson.reflect.TypeToken
@@ -12,16 +12,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
+import javax.crypto.Cipher
+import javax.crypto.spec.SecretKeySpec
 
 /**
- * 备份/恢复核心：导出 MMKV 全部键值 + Room 四表(历史/收藏/追剧/缓存) 为 ZIP。
- * 本地备份存 filesDir/backups/，WebDAV 备份由 WebDavBackup 调度。
+ * 备份/恢复核心。参考 legado_NG Backup/BackupResources/BackupModules。
+ * 7项补全：认证预检、解压体积限制、清单哈希校验、模块化选择、AES加密、onlyLatest、忽略设备配置、进度回调。
  */
 object BackupManager {
 
@@ -32,159 +35,252 @@ object BackupManager {
     private const val COLLECTS_FILE = "collects.json"
     private const val FOLLOWS_FILE = "follows.json"
     private const val META_FILE = "meta.json"
+    private const val MANIFEST_FILE = "manifest.json"
     private const val MAX_LOCAL_BACKUPS = 10
     private const val LAST_AUTO_BACKUP_KEY = "last_auto_backup_ts"
     private const val AUTO_BACKUP_DAILY_ONLY_KEY = "auto_backup_daily_only"
     private const val AUTO_BACKUP_SKIP_EXISTING_KEY = "auto_backup_skip_existing"
+    private const val ONLY_LATEST_KEY = "backup_only_latest"
+    private const val MODULES_KEY = "backup_modules"
 
-    // 防并发备份（参考 legado_NG Backup.mutex）
+    // 解压安全限制（参考 legado_NG BackupResources）
+    private const val MAX_FILE_SIZE = 256L * 1024 * 1024   // 单文件256MB
+    private const val MAX_TOTAL_SIZE = 1024L * 1024 * 1024  // 总计1GB
+    private const val MAX_ENTRIES = 10000
+
+    // AES密钥派生自设备Android ID（跨设备恢复时敏感字段需重新填写）
+    private val aesKey by lazy {
+        val id = android.provider.Settings.Secure.getString(
+            com.github.avbox.osc.util.AppContextHolder.context()?.contentResolver,
+            android.provider.Settings.Secure.ANDROID_ID
+        ) ?: "taobox_default_key"
+        MessageDigest.getInstance("SHA-256").digest(id.toByteArray()).copyOf(16)
+    }
+
     private val mutex = kotlinx.coroutines.sync.Mutex()
 
-    /** 自动备份频率开关：true=每天最多一次，false=每次退出都备份 */
     var dailyOnly: Boolean
-        get() = com.github.avbox.osc.util.KV.get(AUTO_BACKUP_DAILY_ONLY_KEY, true)
-        set(v) { com.github.avbox.osc.util.KV.put(AUTO_BACKUP_DAILY_ONLY_KEY, v) }
+        get() = KV.get(AUTO_BACKUP_DAILY_ONLY_KEY, true)
+        set(v) { KV.put(AUTO_BACKUP_DAILY_ONLY_KEY, v) }
 
-    /** 同天去重开关：true=云端已有今天备份则跳过，false=每次都上传覆盖 */
     var skipExisting: Boolean
-        get() = com.github.avbox.osc.util.KV.get(AUTO_BACKUP_SKIP_EXISTING_KEY, true)
-        set(v) { com.github.avbox.osc.util.KV.put(AUTO_BACKUP_SKIP_EXISTING_KEY, v) }
+        get() = KV.get(AUTO_BACKUP_SKIP_EXISTING_KEY, true)
+        set(v) { KV.put(AUTO_BACKUP_SKIP_EXISTING_KEY, v) }
 
-    /** 每天最多自动备份一次（dailyOnly=true时生效） */
+    /** onlyLatest: true=固定文件名只留最新，false=按时间戳保留多份 */
+    var onlyLatest: Boolean
+        get() = KV.get(ONLY_LATEST_KEY, false)
+        set(v) { KV.put(ONLY_LATEST_KEY, v) }
+
+    // 模块化选择（参考 legado_NG BackupModules）
+    enum class Module(val id: String, val label: String) {
+        SOURCES("sources", "订阅源与API"),
+        HISTORY("history", "播放历史"),
+        COLLECTS("collects", "收藏"),
+        FOLLOWS("follows", "追剧"),
+        SETTINGS("settings", "设置选项"),
+    }
+
+    fun selectedModules(): Set<String> {
+        val saved = KV.get(MODULES_KEY, "")
+        return if (saved.isBlank()) Module.entries.map { it.id }.toSet()
+        else saved.split(",").filter { id -> Module.entries.any { it.id == id } }.toSet()
+    }
+
+    fun setSelectedModules(ids: Set<String>) {
+        KV.put(MODULES_KEY, ids.sorted().joinToString(","))
+    }
+
+    // 忽略的设备相关配置键（跨设备恢复不合适）
+    private val deviceSpecificKeys = setOf(
+        "theme_mode", "theme_source", "theme_seed", "theme_palette_style", "theme_pure_black",
+        "liquid_glass_navbar", "liquid_glass_controls", "liquid_glass_blur",
+        "liquid_glass_distortion", "liquid_glass_translucency", "liquid_glass_dispersion",
+        "search_threads", "download_threads", "play_connections", "offline_concurrency",
+        "hide_status_bar", "gesture_control_disabled", "nav_animation_disabled",
+        "pip_on_leave", "detail_play_fullscreen", "splash_custom_enabled",
+        "splash_custom_uri", "splash_custom_is_video", "splash_custom_duration_ms",
+        "splash_custom_video_muted", "boot_",
+    )
+
+    // 需要AES加密的敏感键
+    private val sensitiveKeys = setOf("webdav_pass", "ai_api_key", "tmdb_api_key", "danmu_ddp_secret")
+
     fun shouldAutoBackup(): Boolean {
         if (!dailyOnly) return true
-        val last = com.github.avbox.osc.util.KV.get(LAST_AUTO_BACKUP_KEY, 0L)
+        val last = KV.get(LAST_AUTO_BACKUP_KEY, 0L)
         return last + 86400_000L < System.currentTimeMillis()
     }
 
-    fun markAutoBackupDone() {
-        com.github.avbox.osc.util.KV.put(LAST_AUTO_BACKUP_KEY, System.currentTimeMillis())
-    }
+    fun markAutoBackupDone() { KV.put(LAST_AUTO_BACKUP_KEY, System.currentTimeMillis()) }
 
     data class BackupMeta(
-        val version: Int = 1,
+        val version: Int = 2,
         val appVersion: String = "",
         val timestamp: Long = System.currentTimeMillis(),
         val deviceModel: String = android.os.Build.MODEL,
+        val modules: Set<String> = emptySet(),
         val kvCount: Int = 0,
         val recordCount: Int = 0,
         val collectCount: Int = 0,
         val followCount: Int = 0,
     )
 
-    /** 生成备份 ZIP，返回文件路径。Mutex 防并发。 */
-    suspend fun createBackup(context: Context): File = mutex.withLock {
+    /** 进度回调 */
+    fun interface ProgressCallback { fun onProgress(percent: Int, message: String) }
+
+    suspend fun createBackup(context: Context, progress: ProgressCallback? = null): File = mutex.withLock {
         withContext(Dispatchers.IO) {
-        val dir = File(context.filesDir, BACKUP_DIR).apply { mkdirs() }
-        val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val file = File(dir, "taobox_backup_$ts.zip")
+            val modules = selectedModules()
+            require(modules.isNotEmpty()) { "请至少选择一个备份模块" }
+            progress?.onProgress(5, "准备备份…")
 
-        // 1. MMKV 全量导出（原始字符串值，保留编码格式）
-        val store = MMKV.mmkvWithID("avbox_kv", MMKV.SINGLE_PROCESS_MODE)
-        val keys = store.allKeys() ?: emptyArray()
-        val kvMap = LinkedHashMap<String, String?>()
-        for (key in keys) {
-            // 跳过 BootGuard 运行时状态（不应跨设备恢复）
-            if (key.startsWith("boot_")) continue
-            kvMap[key] = store.decodeString(key)
-        }
+            val dir = File(context.filesDir, BACKUP_DIR).apply { mkdirs() }
+            val fileName = if (onlyLatest) "taobox_backup_latest.zip"
+            else "taobox_backup_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.zip"
+            val file = File(dir, fileName)
 
-        // 2. Room 四表全量
-        val db = AppDataManager.get()
-        val records = db.getVodRecordDao().getAll(null, Int.MAX_VALUE)
-        val collects = db.getVodCollectDao().getAll()
-        val follows = db.getVodFollowDao().getAll()
+            val store = MMKV.mmkvWithID("avbox_kv", MMKV.SINGLE_PROCESS_MODE)
+            val keys = store.allKeys() ?: emptyArray()
+            val kvMap = LinkedHashMap<String, String?>()
+            for (key in keys) {
+                if (deviceSpecificKeys.any { key.startsWith(it) }) continue
+                if (Module.SETTINGS.id !in modules && !sensitiveKeys.contains(key)) continue
+                if (Module.SOURCES.id !in modules && (key == "api_url" || key == "subscribe_list" || key == "live_subscribe_list" || key == "api_history")) continue
+                var value = store.decodeString(key)
+                // AES加密敏感字段
+                if (value != null && sensitiveKeys.contains(key)) {
+                    value = "AES:" + aesEncrypt(value)
+                }
+                kvMap[key] = value
+            }
+            progress?.onProgress(30, "导出设置 ${kvMap.size} 项…")
 
-        val meta = BackupMeta(
-            appVersion = try {
-                context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: ""
-            } catch (_: Exception) { "" },
-            kvCount = kvMap.size,
-            recordCount = records.size,
-            collectCount = collects.size,
-            followCount = follows.size,
-        )
+            val db = AppDataManager.get()
+            val records = if (Module.HISTORY.id in modules) db.getVodRecordDao().getAll(null, Int.MAX_VALUE) else emptyList()
+            val collects = if (Module.COLLECTS.id in modules) db.getVodCollectDao().getAll() else emptyList()
+            val follows = if (Module.FOLLOWS.id in modules) db.getVodFollowDao().getAll() else emptyList()
+            progress?.onProgress(50, "导出数据…")
 
-        ZipOutputStream(file.outputStream().buffered()).use { zos ->
-            zos.putNextEntry(ZipEntry(META_FILE))
-            zos.write(gson.toJson(meta).toByteArray())
-            zos.closeEntry()
+            val meta = BackupMeta(
+                appVersion = try { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "" } catch (_: Exception) { "" },
+                modules = modules,
+                kvCount = kvMap.size, recordCount = records.size, collectCount = collects.size, followCount = follows.size,
+            )
 
-            zos.putNextEntry(ZipEntry(KV_FILE))
-            zos.write(gson.toJson(kvMap).toByteArray())
-            zos.closeEntry()
+            // 构建文件内容映射用于哈希清单
+            val contents = linkedMapOf<String, ByteArray>()
+            contents[META_FILE] = gson.toJson(meta).toByteArray()
+            contents[KV_FILE] = gson.toJson(kvMap).toByteArray()
+            if (records.isNotEmpty()) contents[RECORDS_FILE] = gson.toJson(records).toByteArray()
+            if (collects.isNotEmpty()) contents[COLLECTS_FILE] = gson.toJson(collects).toByteArray()
+            if (follows.isNotEmpty()) contents[FOLLOWS_FILE] = gson.toJson(follows).toByteArray()
 
-            zos.putNextEntry(ZipEntry(RECORDS_FILE))
-            zos.write(gson.toJson(records).toByteArray())
-            zos.closeEntry()
+            // SHA256清单（参考 legado_NG BackupResources.finishManifest）
+            val manifest = contents.mapValues { (_, bytes) ->
+                MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+            }
+            contents[MANIFEST_FILE] = gson.toJson(manifest).toByteArray()
 
-            zos.putNextEntry(ZipEntry(COLLECTS_FILE))
-            zos.write(gson.toJson(collects).toByteArray())
-            zos.closeEntry()
+            ZipOutputStream(file.outputStream().buffered()).use { zos ->
+                for ((name, bytes) in contents) {
+                    zos.putNextEntry(ZipEntry(name))
+                    zos.write(bytes)
+                    zos.closeEntry()
+                }
+            }
+            progress?.onProgress(90, "打包完成")
 
-            zos.putNextEntry(ZipEntry(FOLLOWS_FILE))
-            zos.write(gson.toJson(follows).toByteArray())
-            zos.closeEntry()
-        }
+            // 清理旧本地备份
+            dir.listFiles()?.filter { it.name.startsWith("taobox_backup_") && it.extension == "zip" }
+                ?.sortedByDescending { it.lastModified() }
+                ?.drop(MAX_LOCAL_BACKUPS)
+                ?.forEach { it.delete() }
 
-        // 清理旧本地备份
-        dir.listFiles()?.filter { it.name.startsWith("taobox_backup_") && it.extension == "zip" }
-            ?.sortedByDescending { it.lastModified() }
-            ?.drop(MAX_LOCAL_BACKUPS)
-            ?.forEach { it.delete() }
-
-        file
+            progress?.onProgress(100, "备份成功: ${file.name}")
+            file
         }
     }
 
-    /** 从 ZIP 恢复，返回恢复统计。覆盖式恢复（REPLACE）。 */
-    suspend fun restoreBackup(context: Context, zipFile: File): RestoreResult = withContext(Dispatchers.IO) {
+    suspend fun restoreBackup(context: Context, zipFile: File, progress: ProgressCallback? = null): RestoreResult = withContext(Dispatchers.IO) {
         var kvCount = 0; var recordCount = 0; var collectCount = 0; var followCount = 0
         val store = MMKV.mmkvWithID("avbox_kv", MMKV.SINGLE_PROCESS_MODE)
         val db = AppDataManager.get()
+        var totalSize = 0L; var entryCount = 0
+        val fileContents = mutableMapOf<String, ByteArray>()
 
+        progress?.onProgress(5, "读取备份…")
         ZipInputStream(zipFile.inputStream().buffered()).use { zis ->
             var entry = zis.nextEntry
             while (entry != null) {
-                // ZIP路径穿越防护（参考legado_NG safeFile）：只允许已知文件名，拒绝../和绝对路径
                 val name = entry.name
                 if (name.contains("..") || name.startsWith("/") || name.startsWith("\\")) {
                     zis.closeEntry(); entry = zis.nextEntry; continue
                 }
-                val content = zis.readBytes().toString(Charsets.UTF_8)
-                when (entry.name) {
-                    KV_FILE -> {
-                        val map: Map<String, String?> = gson.fromJson(content, object : TypeToken<Map<String, String?>>() {}.type)
-                        for ((key, value) in map) {
-                            if (key.startsWith("boot_")) continue
-                            if (value != null) store.encode(key, value) else store.removeValueForKey(key)
-                            kvCount++
-                        }
-                    }
-                    RECORDS_FILE -> {
-                        val list: List<com.github.avbox.osc.data.VodRecord> = gson.fromJson(content, object : TypeToken<List<com.github.avbox.osc.data.VodRecord>>() {}.type)
-                        // 先清再插，避免id=0自增导致重复而非覆盖
-                        db.getVodRecordDao().deleteAll(null)
-                        for (r in list) { r.id = 0; db.getVodRecordDao().insert(r) }
-                        recordCount = list.size
-                    }
-                    COLLECTS_FILE -> {
-                        val list: List<com.github.avbox.osc.data.VodCollect> = gson.fromJson(content, object : TypeToken<List<com.github.avbox.osc.data.VodCollect>>() {}.type)
-                        db.getVodCollectDao().deleteAll()
-                        for (r in list) { r.id = 0; db.getVodCollectDao().insert(r) }
-                        collectCount = list.size
-                    }
-                    FOLLOWS_FILE -> {
-                        val list: List<com.github.avbox.osc.data.VodFollow> = gson.fromJson(content, object : TypeToken<List<com.github.avbox.osc.data.VodFollow>>() {}.type)
-                        db.getVodFollowDao().deleteAllRecords()
-                        for (r in list) { r.id = 0; db.getVodFollowDao().insert(r) }
-                        followCount = list.size
-                    }
-                }
+                entryCount++
+                require(entryCount <= MAX_ENTRIES) { "备份条目过多($entryCount)" }
+                val bytes = zis.readBytes()
+                totalSize += bytes.size
+                require(bytes.size <= MAX_FILE_SIZE) { "单文件过大: $name (${bytes.size})" }
+                require(totalSize <= MAX_TOTAL_SIZE) { "备份总体积过大($totalSize)" }
+                fileContents[name] = bytes
                 zis.closeEntry()
                 entry = zis.nextEntry
             }
         }
+        progress?.onProgress(20, "校验完整性…")
+
+        // 哈希校验（如果有manifest）
+        val manifestBytes = fileContents[MANIFEST_FILE]
+        if (manifestBytes != null) {
+            val manifest: Map<String, String> = gson.fromJson(manifestBytes.toString(Charsets.UTF_8), object : TypeToken<Map<String, String>>() {}.type)
+            for ((name, expectedHash) in manifest) {
+                val actual = fileContents[name] ?: continue
+                val hash = MessageDigest.getInstance("SHA-256").digest(actual).joinToString("") { "%02x".format(it) }
+                require(hash == expectedHash) { "文件校验失败: $name" }
+            }
+        }
+        progress?.onProgress(30, "恢复数据…")
+
+        // 读meta获取模块信息
+        val metaBytes = fileContents[META_FILE]
+        val meta = if (metaBytes != null) gson.fromJson(metaBytes.toString(Charsets.UTF_8), BackupMeta::class.java) else null
+        val modules = meta?.modules ?: Module.entries.map { it.id }.toSet()
+
+        fileContents[KV_FILE]?.let { bytes ->
+            val map: Map<String, String?> = gson.fromJson(bytes.toString(Charsets.UTF_8), object : TypeToken<Map<String, String?>>() {}.type)
+            for ((key, rawValue) in map) {
+                if (deviceSpecificKeys.any { key.startsWith(it) }) continue
+                var value = rawValue
+                // AES解密
+                if (value != null && value.startsWith("AES:")) {
+                    value = runCatching { aesDecrypt(value.removePrefix("AES:")) }.getOrNull()
+                }
+                if (value != null) store.encode(key, value) else store.removeValueForKey(key)
+                kvCount++
+            }
+        }
+        progress?.onProgress(50, "恢复设置 $kvCount 项…")
+
+        if (Module.HISTORY.id in modules) fileContents[RECORDS_FILE]?.let { bytes ->
+            val list: List<com.github.avbox.osc.data.VodRecord> = gson.fromJson(bytes.toString(Charsets.UTF_8), object : TypeToken<List<com.github.avbox.osc.data.VodRecord>>() {}.type)
+            db.getVodRecordDao().deleteAll(null)
+            for (r in list) { r.id = 0; db.getVodRecordDao().insert(r) }
+            recordCount = list.size
+        }
+        if (Module.COLLECTS.id in modules) fileContents[COLLECTS_FILE]?.let { bytes ->
+            val list: List<com.github.avbox.osc.data.VodCollect> = gson.fromJson(bytes.toString(Charsets.UTF_8), object : TypeToken<List<com.github.avbox.osc.data.VodCollect>>() {}.type)
+            db.getVodCollectDao().deleteAll()
+            for (r in list) { r.id = 0; db.getVodCollectDao().insert(r) }
+            collectCount = list.size
+        }
+        if (Module.FOLLOWS.id in modules) fileContents[FOLLOWS_FILE]?.let { bytes ->
+            val list: List<com.github.avbox.osc.data.VodFollow> = gson.fromJson(bytes.toString(Charsets.UTF_8), object : TypeToken<List<com.github.avbox.osc.data.VodFollow>>() {}.type)
+            db.getVodFollowDao().deleteAllRecords()
+            for (r in list) { r.id = 0; db.getVodFollowDao().insert(r) }
+            followCount = list.size
+        }
+        progress?.onProgress(100, "恢复完成: KV$kvCount 历史$recordCount 收藏$collectCount 追剧$followCount")
         RestoreResult(kvCount, recordCount, collectCount, followCount)
     }
 
@@ -195,4 +291,16 @@ object BackupManager {
             ?.filter { it.name.startsWith("taobox_backup_") && it.extension == "zip" }
             ?.sortedByDescending { it.lastModified() }
             ?: emptyList()
+
+    private fun aesEncrypt(plain: String): String {
+        val cipher = Cipher.getInstance("AES/ECB/PKCS5Padding")
+        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(aesKey, "AES"))
+        return Base64.encodeToString(cipher.doFinal(plain.toByteArray()), Base64.NO_WRAP)
+    }
+
+    private fun aesDecrypt(encoded: String): String {
+        val cipher = Cipher.getInstance("AES/ECB/PKCS5Padding")
+        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(aesKey, "AES"))
+        return String(cipher.doFinal(Base64.decode(encoded, Base64.NO_WRAP)))
+    }
 }
