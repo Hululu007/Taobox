@@ -125,17 +125,24 @@ class GhostDownloader(
 
         // 1) 探测文件大小与 Range 支持
         val probe = probe(url, reqHeaders)
-        // 探测失败不直接报错：降级为未知长度的单流下载（Ghost 的 SpecialFileSize.UNKNOWN 处理），
-        // 避免"探不到大小就完全下不了"
+        // 探测失败或大小未知 → 交回调用方，退回我们现有的 FmDownload 内核
+        // （FmDownload 本身就支持 Range 不支持时降级顺序下载，比自己写单流更完备）
         if (probe == null) {
-            DiagLog.i(TAG, "probe failed, fallback to single stream")
-            return downloadUnknownLength(url, target, reqHeaders, listener)
+            DiagLog.i(TAG, "probe failed, fallback to FmDownload")
+            return Result(false, 0, -1L, "PROBE_FAILED")
         }
         val total = probe.total
         val supportsRange = probe.supportsRange
+        // 大小未知 → 退回 FmDownload（它自己会降级顺序下载）
         if (total <= 0) {
-            DiagLog.i(TAG, "size unknown, single stream mode")
-            return downloadUnknownLength(url, target, reqHeaders, listener)
+            DiagLog.i(TAG, "size unknown, fallback to FmDownload")
+            return Result(false, 0, -1L, "SIZE_UNKNOWN")
+        }
+        // 不支持 Range（服务端忽略 Range 直接给全文）→ 多分片会写坏文件，
+        // 退回 FmDownload（它对这种情况有专门处理：单流顺序下载）
+        if (!supportsRange) {
+            DiagLog.i(TAG, "range unsupported, fallback to FmDownload")
+            return Result(false, 0, total, "RANGE_UNSUPPORTED")
         }
 
         // 2) 恢复断点
@@ -295,61 +302,6 @@ class GhostDownloader(
         units.add(newUnit)
         submit(pool, futures, newUnit, url, reqHeaders, output)
         DiagLog.i(TAG, "splitSlowest unit=${slowest.id} ${slowest.start}-${slowest.end} + new=${newUnit.id} ${newUnit.start}-${newUnit.end}")
-    }
-
-    /**
-     * 未知长度 / 不支持 Range 时的单流下载（Ghost 的 UNKNOWN 分支）。
-     * 边下边统计，实时回调进度与速度。
-     */
-    private fun downloadUnknownLength(
-        url: String,
-        target: File,
-        reqHeaders: Map<String, String>,
-        listener: ProgressListener?,
-    ): Result {
-        return runCatching {
-            val req = okhttp3.Request.Builder().url(url)
-            reqHeaders.forEach { (k, v) -> req.header(k, v) }
-            req.header("Accept-Encoding", "identity")
-            client.newCall(req.build()).execute().use { resp ->
-                if (!resp.isSuccessful) {
-                    return@runCatching Result(false, 0, -1L, "http ${resp.code} for $url")
-                }
-                val total = resp.header("Content-Length")?.trim()?.toLongOrNull() ?: -1L
-                val body = resp.body ?: return@runCatching Result(false, 0, total, "空响应")
-                var read = 0L
-                val t0 = System.currentTimeMillis()
-                var lastTick = t0
-                var lastBytes = 0L
-                body.byteStream().use { input ->
-                    val out = target.outputStream()
-                    val buf = ByteArray(BUFFER)
-                    while (true) {
-                        if (canceled.get()) throw IOException("已取消")
-                        val n = input.read(buf)
-                        if (n == -1) break
-                        out.write(buf, 0, n)
-                        read += n
-                        val now = System.currentTimeMillis()
-                        if (now - lastTick >= 1000) {
-                            val speed = (read - lastBytes) * 1000L / (now - lastTick)
-                            lastBytes = read
-                            lastTick = now
-                            listener?.onProgress(read, total, speed)
-                        }
-                    }
-                    out.flush()
-                    out.close()
-                }
-                val elapsed = System.currentTimeMillis() - t0
-                val speed = if (elapsed > 0) read * 1000L / elapsed else 0L
-                listener?.onProgress(read, total, speed)
-                DiagLog.i(TAG, "single stream ok read=$read total=$total")
-                Result(true, read, total, null)
-            }
-        }.getOrElse {
-            Result(false, 0, -1L, it.message)
-        }
     }
 
     /** 失败分片重投。 */
