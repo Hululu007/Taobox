@@ -34,6 +34,17 @@ fun BackupSettingsSection() {
     var progressPercent by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var localBackups by remember { mutableStateOf(BackupManager.localBackups(context)) }
+
+    // 实时探测本地备份文件存在性，文件被外部删除后自动从列表移除
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(2000)
+            val current = BackupManager.localBackups(context)
+            if (current.map { it.absolutePath } != localBackups.map { it.absolutePath }) {
+                localBackups = current
+            }
+        }
+    }
     var remoteBackups by remember { mutableStateOf<List<WebDavBackup.RemoteBackup>>(emptyList()) }
     var showUrlDialog by remember { mutableStateOf(false) }
     var showUserDialog by remember { mutableStateOf(false) }

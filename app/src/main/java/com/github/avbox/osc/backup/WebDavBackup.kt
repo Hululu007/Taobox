@@ -185,8 +185,8 @@ object WebDavBackup {
     /** 下载远程备份到本地临时文件。 */
     suspend fun download(remote: RemoteBackup, context: Context): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
-            val fullUrl = if (remote.href.startsWith("http")) remote.href
-            else url.trimEnd('/') + remote.href
+            // href可能是相对路径(/dav/TaoBox/file.zip)或绝对URL，统一用baseUrl+文件名拼接避免409
+            val fullUrl = baseUrl() + remote.name
             val req = Request.Builder()
                 .url(fullUrl)
                 .header("Authorization", authHeader())
@@ -194,7 +194,7 @@ object WebDavBackup {
                 .build()
             val tmp = File(context.cacheDir, "restore_${remote.name}")
             client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) error("GET ${resp.code}")
+                if (!resp.isSuccessful) error("GET ${resp.code}: ${resp.body?.string()?.take(200)}")
                 tmp.outputStream().use { out -> resp.body?.byteStream()?.copyTo(out) }
             }
             tmp
@@ -204,7 +204,7 @@ object WebDavBackup {
     /** 删除远程备份文件 */
     suspend fun deleteRemote(remote: RemoteBackup): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val fullUrl = if (remote.href.startsWith("http")) remote.href else url.trimEnd('/') + remote.href
+            val fullUrl = baseUrl() + remote.name
             val req = Request.Builder()
                 .url(fullUrl)
                 .header("Authorization", authHeader())
