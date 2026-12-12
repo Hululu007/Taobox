@@ -176,7 +176,7 @@ object GhostProbe {
             req.header("Accept-Encoding", "identity")
             req.header("Range", range)
             client.newCall(req.build()).execute().use { resp ->
-                if (resp.code !in setOf(200, 206, 416)) return@use null
+                if (resp.code !in setOf(200, 206, 416)) return@runCatching null
                 val map = HashMap<String, String>()
                 resp.headers.forEach { k, v -> map[k.lowercase()] = v }
                 Triple(resp.code, map, resp.request.url.toString())
@@ -196,9 +196,9 @@ object GhostProbe {
             req.header("Range", "bytes=0-1048575")
             client.newCall(req.build()).execute().use { resp ->
                 if (!resp.isSuccessful) {
-                    return@withContext Result(ok = false, error = "HTTP ${resp.code}")
+                    return@runCatching Result(ok = false, error = "HTTP ${resp.code}")
                 }
-                val body = resp.body ?: return@withContext Result(ok = false, error = "空响应")
+                val body = resp.body ?: return@runCatching Result(ok = false, error = "空响应")
                 var total = resp.header("Content-Length")?.toLongOrNull() ?: -1L
                 var read = 0L
                 body.byteStream().use { input ->

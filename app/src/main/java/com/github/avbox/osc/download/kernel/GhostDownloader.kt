@@ -440,7 +440,7 @@ class GhostDownloader(
             req.header("Accept-Encoding", "identity")
             req.header("Range", "bytes=1-1")
             client.newCall(req.build()).execute().use { resp ->
-                if (resp.code !in setOf(200, 206, 416)) return@use null
+                if (resp.code !in setOf(200, 206, 416)) return@runCatching null
                 val cr = resp.header("Content-Range")
                 val total = GhostRange.parseTotal(cr) ?: -1L
                 if (resp.code == 206 && cr != null) {
