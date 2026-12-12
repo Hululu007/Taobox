@@ -392,16 +392,16 @@ class GhostDownloader(
                     output.seek(unit.position)
                     output.write(buf, 0, allowed)
                 }
-                unit.position += allowed
-                received.addAndGet(allowed)
+                unit.position += allowed.toLong()
+                received.addAndGet(allowed.toLong())
                 break
             }
             synchronized(output) {
                 output.seek(unit.position)
                 output.write(buf, 0, n)
             }
-            unit.position += n
-            received.addAndGet(n)
+            unit.position += n.toLong()
+            received.addAndGet(n.toLong())
         }
         output.fd.sync()
     }

@@ -28,7 +28,8 @@ class GhostScheduler(
     data class Worker(
         val index: Int,
         val start: Long,
-        val end: Long,
+        /** 结束位置：动态拆分时会变短，所以是 var。 */
+        var end: Long,
         /** 已收到的字节数。 */
         var received: Long = 0L,
     ) {
@@ -65,7 +66,7 @@ class GhostScheduler(
         val slowest = state.slowest() ?: return null
         val remaining = slowest.remaining
         if (remaining < minSplitBytes) return null
-        val actual = minOf(count, remaining / minSplitBytes).toInt()
+        val actual = minOf(count.toLong(), remaining / minSplitBytes).toInt()
         if (actual < 2) return null
 
         val base = remaining / actual
@@ -129,7 +130,7 @@ class GhostScheduler(
 
         val avg = speedUp.speedHistory.average()
         if (avg == 0.0) return false
-        val maxDeviation = speedUp.speedHistory.maxOf { kotlin.math.abs(it - avg) / avg }
+        val maxDeviation = speedUp.speedHistory.maxOf { kotlin.math.abs(it.toDouble() - avg) / avg }
         if (maxDeviation > speedUpTolerance) return false
 
         if (speedUp.checkStartMs == 0L) {
@@ -150,7 +151,7 @@ class GhostScheduler(
         if (elapsed <= 5_000L) return false
 
         val workerRatio =
-            (state.workers.size - speedUp.initialWorkers).toDouble() / speedUp.initialWorkers.coerceAtLeast(1)
+            (state.workers.size - speedUp.initialWorkers).toDouble() / speedUp.initialWorkers.coerceAtLeast(1).toDouble()
         val speedRatio = (avg - speedUp.initialSpeed) / speedUp.initialSpeed.coerceAtLeast(1).toDouble()
         if (workerRatio <= 0 || speedRatio < 0.8 * workerRatio) {
             // 加了连接但没提速 → 判定加速无效，关闭（Ghost 的 isAccelerated）

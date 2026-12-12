@@ -545,11 +545,10 @@ fun PreferenceSettingsScreen(onNavigateBack: () -> Unit) {
                             valueText = "$ghostWorkers",
                             valueRange = 1f..16f,
                             steps = 7,
-                            onValueChange = { ghostWorkers = it.roundToInt().coerceIn(1, 16) },
+                            onValueChange = { ghostWorkers = it.roundToInt().coerceIn(1, 16).toFloat() },
                             onValueChangeFinished = {
                                 com.github.avbox.osc.download.kernel.GhostConfig.workers = ghostWorkers.roundToInt()
-                            },
-                        )
+                            },                        )
                         Spacer(Modifier.height(4.dp))
                         // 身份预设：按 host 配 UA / Referer（不同源要求不同，这是"有的能下有的不能"的关键）
                         var showIdentity by remember { mutableStateOf(false) }
