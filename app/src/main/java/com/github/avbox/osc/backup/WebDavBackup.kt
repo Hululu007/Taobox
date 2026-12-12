@@ -63,12 +63,16 @@ object WebDavBackup {
         return "$u/$p/"
     }
 
-    /** 上传备份文件，文件名按日期命名（同一天覆盖）。 */
+    /** 上传备份文件，文件名按日期+设备名命名（同一天覆盖）。 */
     suspend fun upload(context: Context, file: File): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val dateStr = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
-            val remoteName = "taobox_$dateStr.zip"
+            val deviceName = android.os.Build.MODEL.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+            val remoteName = "taobox_${dateStr}_${deviceName}.zip"
             val remoteUrl = baseUrl() + remoteName
+
+            // 确保远程目录存在（MKCOL）
+            ensureRemoteDir()
 
             // PUT 上传
             val req = Request.Builder()
@@ -91,6 +95,31 @@ object WebDavBackup {
             cleanupOldBackups()
 
             remoteName
+        }
+    }
+
+    /** 确保远程目录存在，不存在则 MKCOL 创建（参考 legado_NG makeAsDir） */
+    private suspend fun ensureRemoteDir() {
+        val dirUrl = baseUrl()
+        // PROPFIND Depth:0 检查目录是否存在
+        val checkReq = Request.Builder()
+            .url(dirUrl)
+            .header("Authorization", authHeader())
+            .header("Depth", "0")
+            .method("PROPFIND", null)
+            .build()
+        val exists = client.newCall(checkReq).execute().use { it.isSuccessful || it.code == 207 }
+        if (!exists) {
+            val mkcolReq = Request.Builder()
+                .url(dirUrl)
+                .header("Authorization", authHeader())
+                .method("MKCOL", null)
+                .build()
+            client.newCall(mkcolReq).execute().use { resp ->
+                if (!resp.isSuccessful && resp.code != 201 && resp.code != 405) {
+                    error("MKCOL ${resp.code}: 无法创建远程目录")
+                }
+            }
         }
     }
 

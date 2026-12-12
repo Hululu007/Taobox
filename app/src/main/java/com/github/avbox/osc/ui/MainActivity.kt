@@ -101,13 +101,15 @@ class MainActivity : BaseActivity() {
 
     override fun onStop() {
         super.onStop()
-        // 退出时自动 WebDAV 备份（每天最新一版，保留30天）
-        // 用 ProcessLifecycleOwner  scope 绑定进程生命周期，避免 Activity 销毁后协程泄漏
-        if (com.github.avbox.osc.backup.WebDavBackup.enabled && com.github.avbox.osc.backup.WebDavBackup.isConfigured()) {
+        // 退出时自动 WebDAV 备份（每天最多一次，Mutex防并发，MKCOL建目录）
+        if (com.github.avbox.osc.backup.WebDavBackup.enabled &&
+            com.github.avbox.osc.backup.WebDavBackup.isConfigured() &&
+            com.github.avbox.osc.backup.BackupManager.shouldAutoBackup()) {
             kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching {
                     val file = com.github.avbox.osc.backup.BackupManager.createBackup(applicationContext)
-                    com.github.avbox.osc.backup.WebDavBackup.upload(applicationContext, file)
+                    com.github.avbox.osc.backup.WebDavBackup.upload(applicationContext, file).getOrThrow()
+                    com.github.avbox.osc.backup.BackupManager.markAutoBackupDone()
                 }
             }
         }

@@ -9,6 +9,7 @@ import com.google.gson.GsonBuilder
 import com.google.gson.reflect.TypeToken
 import com.tencent.mmkv.MMKV
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
@@ -32,6 +33,20 @@ object BackupManager {
     private const val FOLLOWS_FILE = "follows.json"
     private const val META_FILE = "meta.json"
     private const val MAX_LOCAL_BACKUPS = 10
+    private const val LAST_AUTO_BACKUP_KEY = "last_auto_backup_ts"
+
+    // 防并发备份（参考 legado_NG Backup.mutex）
+    private val mutex = kotlinx.coroutines.sync.Mutex()
+
+    /** 每天最多自动备份一次（参考 legado_NG shouldBackup） */
+    fun shouldAutoBackup(): Boolean {
+        val last = com.github.avbox.osc.util.KV.get(LAST_AUTO_BACKUP_KEY, 0L)
+        return last + 86400_000L < System.currentTimeMillis()
+    }
+
+    fun markAutoBackupDone() {
+        com.github.avbox.osc.util.KV.put(LAST_AUTO_BACKUP_KEY, System.currentTimeMillis())
+    }
 
     data class BackupMeta(
         val version: Int = 1,
@@ -44,8 +59,9 @@ object BackupManager {
         val followCount: Int = 0,
     )
 
-    /** 生成备份 ZIP，返回文件路径。 */
-    suspend fun createBackup(context: Context): File = withContext(Dispatchers.IO) {
+    /** 生成备份 ZIP，返回文件路径。Mutex 防并发。 */
+    suspend fun createBackup(context: Context): File = mutex.withLock {
+        withContext(Dispatchers.IO) {
         val dir = File(context.filesDir, BACKUP_DIR).apply { mkdirs() }
         val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val file = File(dir, "taobox_backup_$ts.zip")
@@ -105,6 +121,7 @@ object BackupManager {
             ?.forEach { it.delete() }
 
         file
+        }
     }
 
     /** 从 ZIP 恢复，返回恢复统计。覆盖式恢复（REPLACE）。 */
