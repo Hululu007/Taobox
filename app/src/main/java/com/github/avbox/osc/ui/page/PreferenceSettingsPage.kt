@@ -550,6 +550,32 @@ fun PreferenceSettingsScreen(onNavigateBack: () -> Unit) {
                                 com.github.avbox.osc.download.kernel.GhostConfig.workers = ghostWorkers.roundToInt()
                             },
                         )
+                        Spacer(Modifier.height(4.dp))
+                        // 身份预设：按 host 配 UA / Referer（不同源要求不同，这是"有的能下有的不能"的关键）
+                        var showIdentity by remember { mutableStateOf(false) }
+                        var identityCount by remember {
+                            mutableStateOf(com.github.avbox.osc.download.kernel.GhostConfig.identity().size)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("下载身份预设", style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    "按站点配 UA/Referer（$identityCount 条）",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            TextButton(onClick = { showIdentity = true }) { Text("编辑") }
+                        }
+                        if (showIdentity) {
+                            GhostIdentityDialog(
+                                onDismiss = { showIdentity = false },
+                                onSave = { list ->
+                                    com.github.avbox.osc.download.kernel.GhostConfig.saveIdentity(list)
+                                    identityCount = list.size
+                                },
+                            )
+                        }
                     }
                 }
                 SettingsCard(SettingsCardPosition.LAST) {
