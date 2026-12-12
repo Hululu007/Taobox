@@ -228,8 +228,11 @@ object OfflineStore {
         // 本地代理地址（127.0.0.1:9978/proxy?...）必须还原成真实地址，
         // 否则代理返回的响应里混着自己插入的数据，下载器解析会乱码失败
         val url = unwrapProxyUrl(resolvedUrl)
-        if (!url.startsWith("http://") && !url.startsWith("https://")) {
-            AppLog.i("OfflineStore skip non-http url for $vodName / $episodeName")
+        // 非 http 协议（magnet/ftp/ed2k 等）交给 Ghost 协议内核处理，
+        // 不再一律拒绝——这是"有的能下有的不能"的根因之一。
+        val isHttp = url.startsWith("http://") || url.startsWith("https://")
+        if (!isHttp && !com.github.avbox.osc.download.kernel.GhostProbe.detectProtocol(url).let { it == "magnet" || it == "ftp" || it == "ed2k" }) {
+            AppLog.i("OfflineStore skip unsupported url for $vodName / $episodeName")
             return ""
         }
         val key = taskKeyOf(vodName, episodeName, url)

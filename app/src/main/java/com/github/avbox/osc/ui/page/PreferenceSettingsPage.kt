@@ -11,6 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -511,6 +512,44 @@ fun PreferenceSettingsScreen(onNavigateBack: () -> Unit) {
                             }
                         },
                     )
+                }
+                SettingsCard(SettingsCardPosition.MIDDLE) {
+                    // Ghost 下载内核（移植自 Ghost-Downloader-3）
+                    var ghostOn by remember { mutableStateOf(com.github.avbox.osc.download.kernel.GhostConfig.enabled) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Ghost 下载内核", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "动态拆分慢分片 · 自动加速 · 严格 Range 校验 · .ghd 断点续传",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(checked = ghostOn, onCheckedChange = {
+                            ghostOn = it
+                            com.github.avbox.osc.download.kernel.GhostConfig.enabled = it
+                            if (it) com.github.avbox.osc.download.kernel.GhostConfig.initDefaultIdentity()
+                        })
+                    }
+                    if (ghostOn) {
+                        Spacer(Modifier.height(8.dp))
+                        var ghostWorkers by remember {
+                            mutableStateOf(com.github.avbox.osc.download.kernel.GhostConfig.workers.toFloat())
+                        }
+                        SettingsSliderRow(
+                            title = "Ghost 初始分片",
+                            subtitle = "慢分片会被动态拆分，实际连接数可能更高",
+                            leadingIconRes = R.drawable.ic_pref_download_tasks,
+                            value = ghostWorkers,
+                            valueText = "$ghostWorkers",
+                            valueRange = 1f..16f,
+                            steps = 7,
+                            onValueChange = { ghostWorkers = it.roundToInt().coerceIn(1, 16) },
+                            onValueChangeFinished = {
+                                com.github.avbox.osc.download.kernel.GhostConfig.workers = ghostWorkers.roundToInt()
+                            },
+                        )
+                    }
                 }
                 SettingsCard(SettingsCardPosition.LAST) {
                     SettingsSliderRow(
