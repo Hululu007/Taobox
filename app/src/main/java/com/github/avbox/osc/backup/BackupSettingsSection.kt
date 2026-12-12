@@ -127,7 +127,16 @@ fun BackupSettingsSection() {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("自定义存储位置", style = MaterialTheme.typography.bodyMedium)
-                        Text(if (customBackupDir.isBlank()) "默认: 应用内部存储" else customBackupDir.substringAfterLast(':'),
+                        Text(if (customBackupDir.isBlank()) "默认: 应用内部存储" else {
+                            // SAF content:// URI → 提取可读路径
+                            try {
+                                val uri = android.net.Uri.parse(customBackupDir)
+                                val docId = android.provider.DocumentsContract.getTreeDocumentId(uri)
+                                val split = docId.split(":")
+                                if (split.size >= 2) "/storage/${if (split[0] == "primary") "emulated/0" else split[0]}/${split[1]}"
+                                else customBackupDir
+                            } catch (_: Exception) { customBackupDir }
+                        },
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                     }
                     TextButton(onClick = { dirPicker.launch(null) }) { Text("选择") }
@@ -214,8 +223,8 @@ fun BackupSettingsSection() {
                 Spacer(Modifier.height(4.dp))
                 OutlinedTextField(value = webdavPath, onValueChange = {}, label = { Text("远程目录") }, readOnly = true, enabled = false, modifier = Modifier.fillMaxWidth(), trailingIcon = { TextButton(onClick = { showPathDialog = true }) { Text("编辑") } }, colors = OutlinedTextFieldDefaults.colors(disabledTextColor = MaterialTheme.colorScheme.onSurface, disabledBorderColor = MaterialTheme.colorScheme.outlineVariant, disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant))
                 Spacer(Modifier.height(8.dp))
-                // 按钮行：FlowRow适配窄屏
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                // 按钮行：三个一排，缩短文案适配窄屏
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(onClick = {
                         scope.launch {
                             busy = true; statusText = "验证凭据…"
@@ -224,7 +233,7 @@ fun BackupSettingsSection() {
                                 .onFailure { statusText = "✗ ${it.message}"; webdavPass = "" }
                             busy = false
                         }
-                    }, enabled = !busy && WebDavBackup.isConfigured()) { Text("验证连接") }
+                    }, enabled = !busy && WebDavBackup.isConfigured(), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp)) { Text("验证", style = MaterialTheme.typography.labelMedium) }
                     Button(onClick = {
                         scope.launch {
                             busy = true; progressPercent = 0; statusText = "正在上传…"
@@ -235,7 +244,7 @@ fun BackupSettingsSection() {
                                 .onFailure { statusText = "上传失败: ${it.message}" }
                             busy = false
                         }
-                    }, enabled = !busy && WebDavBackup.isConfigured()) { Text("立即上传") }
+                    }, enabled = !busy && WebDavBackup.isConfigured(), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp)) { Text("上传", style = MaterialTheme.typography.labelMedium) }
                     OutlinedButton(onClick = {
                         scope.launch {
                             busy = true; statusText = "获取云端列表…"
@@ -244,7 +253,7 @@ fun BackupSettingsSection() {
                                 .onFailure { statusText = "获取失败: ${it.message}" }
                             busy = false
                         }
-                    }, enabled = !busy && WebDavBackup.isConfigured()) { Text("刷新云端") }
+                    }, enabled = !busy && WebDavBackup.isConfigured(), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp)) { Text("刷新", style = MaterialTheme.typography.labelMedium) }
                 }
                 if (busy && progressPercent > 0) {
                     Spacer(Modifier.height(4.dp))
