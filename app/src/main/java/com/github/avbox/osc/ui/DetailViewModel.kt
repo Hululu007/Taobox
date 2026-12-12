@@ -1442,54 +1442,53 @@ class DetailViewModel : ViewModel(), TmdbPosterCache {
             var ok = 0
             var fail = 0
             var firstQueuedKey: String? = null
-            positions.forEach { idx ->
-                val series = list.getOrNull(idx) ?: return@forEach
-                val epName = series.name ?: (idx + 1).toString()
-                // 用户中途删除本轮任务（测试后删除）时中止剩余解析，不再继续入队
-                val fk = firstQueuedKey
-                if (fk != null && OfflineStore.stateOf(fk) == com.github.avbox.osc.download.TaskState.CANCELED) {
-                    AppLog.i("echo-cache enqueue aborted: user deleted $fk")
-                    return@forEach
-                }
-                // 单集解析加 45s 超时：spider 慢时 20s 太紧会全部超时，
-                // 表现为"只提示解析、没有后续任务"（全 fail 但 UI 看不出原因）
-                val resolved = runCatching {
-                    kotlinx.coroutines.withTimeoutOrNull(45_000L) {
-                        com.github.avbox.osc.player.DirectLinkResolver.resolve(info, info.playFlag, idx)
-                    }
-                }.getOrNull()
-                if (resolved == null) {
-                    fail++
-                    com.github.avbox.osc.util.DiagLog.i("CACHE", "cache resolve fail/timeout $name / $epName")
-                    AppLog.i("echo-cache resolve failed/timeout: $name / $epName")
-                } else {
-                    // 解析出直链后走统一流程：探测（拿大小/断点支持）→ 测速 → 入队下载
-                    val probe = com.github.avbox.osc.download.kernel.DownloadKernel.probe(resolved.url, resolved.headers)
-                    com.github.avbox.osc.util.DiagLog.i(
-                        "CACHE",
-                        "cache probe $name / $epName ok=${probe.ok} size=${probe.size} range=${probe.supportsRange} proto=${probe.protocol} err=${probe.error}",
-                    )
-                    if (probe.ok && probe.size > 0) {
-                        // 探测到大小且支持断点 → 走 Ghost 内核（动态拆分+自动加速+.ghd断点）
-                        // 否则仍走原 FmDownload（保守稳妥）
-                        if (probe.supportsRange) {
-                            com.github.avbox.osc.download.kernel.GhostConfig.enabled = true
+            // 并行解析：串行的话每集都要等 spider，几十集就是几十秒。
+            // Ghost 的做法是所有任务同时起来；这里用固定并发（4）避免压垮 spider。
+            val semaphore = Semaphore(4)
+            val results = positions.map { idx ->
+                async {
+                    val series = list.getOrNull(idx) ?: return@async null
+                    val epName = series.name ?: (idx + 1).toString()
+                    semaphore.withPermit {
+                        // 单集解析加 45s 超时：spider 慢时 20s 太紧会全部超时
+                        val resolved = runCatching {
+                            kotlinx.coroutines.withTimeoutOrNull(45_000L) {
+                                com.github.avbox.osc.player.DirectLinkResolver.resolve(info, info.playFlag, idx)
+                            }
+                        }.getOrNull()
+                        if (resolved == null) {
+                            com.github.avbox.osc.util.DiagLog.i("CACHE", "cache resolve fail/timeout $name / $epName")
+                            AppLog.i("echo-cache resolve failed/timeout: $name / $epName")
+                            null
+                        } else {
+                            // 解析出直链后走统一流程：探测（拿大小/断点支持）→ 入队下载
+                            val probe = com.github.avbox.osc.download.kernel.DownloadKernel.probe(resolved.url, resolved.headers)
+                            com.github.avbox.osc.util.DiagLog.i(
+                                "CACHE",
+                                "cache probe $name / $epName ok=${probe.ok} size=${probe.size} range=${probe.supportsRange} proto=${probe.protocol} err=${probe.error}",
+                            )
+                            if (probe.ok && probe.size > 0 && probe.supportsRange) {
+                                // 支持断点 → 启用 Ghost 内核（动态拆分+自动加速+.ghd断点）
+                                com.github.avbox.osc.download.kernel.GhostConfig.enabled = true
+                            }
+                            val queued = OfflineStore.enqueue(name, epName, resolved.url, resolved.headers)
+                            if (queued.isNotEmpty() && probe.ok && probe.size > 0) {
+                                OfflineStore.updateProbeInfo(queued, probe.size, -1L)
+                            }
+                            com.github.avbox.osc.util.DiagLog.i(
+                                "CACHE",
+                                "cache resolve ok $name / $epName url=${resolved.url.take(70)} queued=${queued.isNotEmpty()}",
+                            )
+                            if (queued.isNotEmpty()) queued else null
                         }
                     }
-                    val queued = OfflineStore.enqueue(name, epName, resolved.url, resolved.headers)
-                    // 探测结果回写任务，UI 立即能显示总量（之前有的源探不到大小）
-                    if (queued.isNotEmpty() && probe.ok && probe.size > 0) {
-                        OfflineStore.updateProbeInfo(queued, probe.size, -1L)
-                    }
-                    com.github.avbox.osc.util.DiagLog.i(
-                        "CACHE",
-                        "cache resolve ok $name / $epName url=${resolved.url.take(70)} queued=${queued.isNotEmpty()}",
-                    )
-                    if (queued.isNotEmpty()) {
-                        if (firstQueuedKey == null) firstQueuedKey = queued
-                        ok++
-                    } else fail++
                 }
+            }.awaitAll()
+            results.forEach { q ->
+                if (q != null) {
+                    ok++
+                    if (firstQueuedKey == null) firstQueuedKey = q
+                } else fail++
             }
             com.github.avbox.osc.util.DiagLog.i("CACHE", "cache resolve done name=$name ok=$ok fail=$fail")
             withContext(Dispatchers.Main) { onDone(ok, fail) }
