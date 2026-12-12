@@ -24,6 +24,10 @@ data class DownloadTask(
     val state: TaskState = TaskState.QUEUED,
     val error: String? = null,
     val speedBps: Long = 0L,
+    /** 测速结果（字节/秒），-1 表示未测速，0 表示测速失败。 */
+    val probeSpeedBps: Long = -1L,
+    /** 探测到的文件大小（-1 未知）。 */
+    val probedSize: Long = -1L,
     val createdAt: Long = System.currentTimeMillis(),
 ) {
     val progress: Float
@@ -158,6 +162,16 @@ class SegmentedDownloader(
 
     fun updateExternalProgress(key: String, done: Long) {
         mutate(key) { it.copy(doneBytes = done) }
+    }
+
+    /** 更新探测/测速结果（供 UI 显示"可下载 · 大小 · 速度"）。 */
+    fun updateProbeInfo(key: String, probedSize: Long, probeSpeedBps: Long) {
+        mutate(key) {
+            it.copy(
+                probedSize = if (probedSize > 0) probedSize else it.probedSize,
+                probeSpeedBps = probeSpeedBps,
+            )
+        }
     }
 
     /** HLS 先算出总字节数，UI 才能显示百分比。 */

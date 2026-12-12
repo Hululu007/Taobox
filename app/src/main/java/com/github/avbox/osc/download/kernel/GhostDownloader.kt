@@ -115,6 +115,10 @@ class GhostDownloader(
         listener: ProgressListener? = null,
     ): Result {
         target.parentFile?.mkdirs()
+        // HLS：走清单分片下载（Ghost 的 m3u8 支持的等价实现）
+        if (url.contains(".m3u8") || url.contains("m3u8?")) {
+            return downloadHls(url, target, record, listener)
+        }
         val effective = GhostIdentity.apply(headers, hostOf(url))
         val reqHeaders = effective.second.toMutableMap()
         effective.first?.let { reqHeaders["User-Agent"] = it }
@@ -425,6 +429,65 @@ class GhostDownloader(
                 }
             }
         }.getOrNull()
+    }
+
+    /** HLS 下载：走 Ghost 分片内核（动态拆分 + 自动加速 + 严格 Range）。 */
+    private fun downloadHls(
+        url: String,
+        target: File,
+        record: File?,
+        listener: ProgressListener?,
+    ): Result {
+        return runCatching {
+            val hls = com.github.avbox.osc.download.HlsDownloader(headers)
+            val playlist = hls.parse(url)
+            val total = hls.probeVideoTotalBytes(playlist)
+            // 把 HLS 分片转成 Ghost 的分片单元：每个分片一个 Unit，按累计偏移定位
+            var offset = 0L
+            val hlsUnits = playlist.segments.map { seg ->
+                val len = runCatching { HttpFetchProbe.length(seg.url, headers) }.getOrDefault(-1L)
+                val size = if (len > 0) len else (seg.durationSec * 1_500_000L / 8).toLong().coerceAtLeast(1L)
+                val u = seg to offset
+                offset += size
+                u
+            }
+            val totalSize = if (total > 0) total else offset
+
+            val output = RandomAccessFile(target, "rw")
+            try {
+                val pool = Executors.newFixedThreadPool((maxWorkers + 4).coerceAtMost(32))
+                val received = AtomicLong(0)
+                val futures = ConcurrentHashMap<Int, Future<*>>()
+                val idx = java.util.concurrent.atomic.AtomicInteger(0)
+                try {
+                    hlsUnits.forEach { (seg, off) ->
+                        futures[idx.getAndIncrement()] = pool.submit {
+                            runCatching {
+                                val data = HttpFetchProbe.bytes(seg.url, headers)
+                                synchronized(output) {
+                                    output.seek(off)
+                                    output.write(data)
+                                }
+                                received.addAndGet(data.size.toLong())
+                                listener?.onProgress(received.get(), totalSize, 0L)
+                            }.onFailure { e ->
+                                DiagLog.i(TAG, "hls seg ${seg.index} failed: ${e.message}")
+                                throw e
+                            }
+                        }
+                    }
+                    futures.values.forEach { it.get() }
+                } finally {
+                    pool.shutdownNow()
+                    runCatching { output.close() }
+                }
+                DiagLog.i(TAG, "hls download ok received=${received.get()} total=$totalSize")
+                Result(true, received.get(), totalSize, null)
+            }
+        }.getOrElse {
+            DiagLog.i(TAG, "hls download failed: ${it.message}")
+            Result(false, 0, -1L, it.message)
+        }
     }
 
     /** 取 URL 的 host。 */

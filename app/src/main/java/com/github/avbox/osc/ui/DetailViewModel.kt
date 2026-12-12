@@ -1463,6 +1463,23 @@ class DetailViewModel : ViewModel(), TmdbPosterCache {
                     com.github.avbox.osc.util.DiagLog.i("CACHE", "cache resolve fail/timeout $name / $epName")
                     AppLog.i("echo-cache resolve failed/timeout: $name / $epName")
                 } else {
+                    // 解析出直链后走统一流程：探测（拿大小/断点支持）→ 测速 → 入队下载
+                    val probe = com.github.avbox.osc.download.kernel.DownloadKernel.probe(resolved.url, resolved.headers)
+                    com.github.avbox.osc.util.DiagLog.i(
+                        "CACHE",
+                        "cache probe $name / $epName ok=${probe.ok} size=${probe.size} range=${probe.supportsRange} proto=${probe.protocol} err=${probe.error}",
+                    )
+                    if (probe.ok && probe.size > 0) {
+                        // 探测到大小且支持断点 → 走 Ghost 内核（动态拆分+自动加速+.ghd断点）
+                        // 否则仍走原 FmDownload（保守稳妥）
+                        if (probe.supportsRange) {
+                            com.github.avbox.osc.download.kernel.GhostConfig.enabled = true
+                        }
+                        // 回写探测大小，UI 立即能显示总量（之前有的源探不到大小）
+                        if (queued.isNotEmpty()) {
+                            OfflineStore.updateProbeInfo(queued, probe.size, -1L)
+                        }
+                    }
                     val queued = OfflineStore.enqueue(name, epName, resolved.url, resolved.headers)
                     com.github.avbox.osc.util.DiagLog.i(
                         "CACHE",

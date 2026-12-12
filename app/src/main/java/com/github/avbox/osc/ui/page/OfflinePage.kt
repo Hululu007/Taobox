@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -252,6 +253,10 @@ private fun ActiveTaskRow(task: DownloadTask) {
                             task.error?.takeIf { it.isNotBlank() }?.let { append("：").append(it) }
                         }
                         if (task.speedBps > 0) append(" · ").append(formatSpeed(task.speedBps))
+                        if (task.probeSpeedBps > 0) append(" · 实测 ").append(formatSpeed(task.probeSpeedBps))
+                        if (task.probedSize > 0 && task.totalBytes <= 0) {
+                            append(" · ").append(formatBytes(task.probedSize))
+                        }
                         if (task.totalBytes > 0) {
                             append(" · ").append(formatBytes(task.doneBytes))
                                 .append("/").append(formatBytes(task.totalBytes))
@@ -274,6 +279,9 @@ private fun ActiveTaskRow(task: DownloadTask) {
                         else -> "继续"
                     },
                 )
+            }
+            IconButton(onClick = { OfflineStore.probeAndSpeed(task.key) }) {
+                Icon(Icons.Filled.Speed, contentDescription = "测速")
             }
             IconButton(onClick = { OfflineStore.cancel(task.key) }) {
                 Icon(Icons.Filled.Delete, contentDescription = "取消")

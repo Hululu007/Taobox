@@ -461,6 +461,34 @@ object OfflineStore {
 
     fun cancel(key: String) = deleteOffline(key)
 
+    /** 直接更新任务的探测信息（不进队列也能用）。 */
+    fun updateProbeInfo(key: String, probedSize: Long, probeSpeedBps: Long) {
+        requireDownloader().updateProbeInfo(key, probedSize, probeSpeedBps)
+    }
+
+    /**
+     * 对指定任务做统一测速（走 DownloadKernel 门面）。
+     *
+     * 结果写回任务的 probeSpeedBps，UI 直接显示。
+     * 同时用统一探测补齐文件大小（之前有的源探不到大小）。
+     */
+    fun probeAndSpeed(key: String) {
+        val task = requireDownloader().taskOf(key) ?: return
+        scope.launch {
+            val probe = com.github.avbox.osc.download.kernel.DownloadKernel.probe(task.url, task.headers)
+            var speed = 0L
+            if (probe.ok) {
+                val s = com.github.avbox.osc.download.kernel.DownloadKernel.speed(task.url, task.headers)
+                speed = if (s.ok) s.bytesPerSec else 0L
+            }
+            requireDownloader().updateProbeInfo(key, probe.size, speed)
+            com.github.avbox.osc.util.DiagLog.i(
+                "CACHE",
+                "probe+speed $key size=${probe.size} speed=$speed ok=${probe.ok}",
+            )
+        }
+    }
+
     fun pauseAll() {
         requireDownloader().snapshot()
             .filter { it.state == TaskState.RUNNING || it.state == TaskState.QUEUED }
