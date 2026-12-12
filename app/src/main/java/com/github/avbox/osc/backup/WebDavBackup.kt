@@ -201,6 +201,21 @@ object WebDavBackup {
         }
     }
 
+    /** 删除远程备份文件 */
+    suspend fun deleteRemote(remote: RemoteBackup): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val fullUrl = if (remote.href.startsWith("http")) remote.href else url.trimEnd('/') + remote.href
+            val req = Request.Builder()
+                .url(fullUrl)
+                .header("Authorization", authHeader())
+                .delete()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful && resp.code != 204 && resp.code != 404) error("DELETE ${resp.code}")
+            }
+        }
+    }
+
     private suspend fun cleanupOldBackups() {
         val remotes = listRemote().getOrNull() ?: return
         val cutoff = System.currentTimeMillis() - MAX_DAYS * 86400_000L

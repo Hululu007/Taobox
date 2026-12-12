@@ -1,6 +1,11 @@
 package com.github.avbox.osc.backup
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -11,6 +16,7 @@ import com.github.avbox.osc.ui.components.SettingsCard
 import com.github.avbox.osc.ui.components.SettingsCardPosition
 import com.github.avbox.osc.ui.components.SettingsGroup
 import kotlinx.coroutines.launch
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -37,7 +43,16 @@ fun BackupSettingsSection() {
     var skipExisting by remember { mutableStateOf(BackupManager.skipExisting) }
     var onlyLatest by remember { mutableStateOf(BackupManager.onlyLatest) }
     var selectedModules by remember { mutableStateOf(BackupManager.selectedModules()) }
-    var authChecked by remember { mutableStateOf(false) }
+    var customBackupDir by remember { mutableStateOf(BackupManager.customBackupDir) }
+
+    // SAF 目录选择器
+    val dirPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
+        if (uri != null) {
+            context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            customBackupDir = uri.toString()
+            BackupManager.customBackupDir = uri.toString()
+        }
+    }
 
     val progressCb = BackupManager.ProgressCallback { percent, msg ->
         progressPercent = percent; statusText = msg
@@ -64,25 +79,38 @@ fun BackupSettingsSection() {
             }
         }
 
-        // 本地备份
-        SettingsCard(SettingsCardPosition.MIDDLE) {
+        // 本地备份 + 云端备份合并为一个卡片
+        SettingsCard(SettingsCardPosition.LAST) {
             Column(modifier = Modifier.padding(16.dp)) {
+                // === 本地备份区 ===
                 Text("本地备份", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(4.dp))
-                var ol by remember { mutableStateOf(onlyLatest) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("仅保留最新一份", style = MaterialTheme.typography.bodyMedium)
                         Text("关闭则按时间戳保留多份(最多10份)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Switch(checked = ol, onCheckedChange = { ol = it; onlyLatest = it; BackupManager.onlyLatest = it })
+                    Switch(checked = onlyLatest, onCheckedChange = { onlyLatest = it; BackupManager.onlyLatest = it })
+                }
+                Spacer(Modifier.height(4.dp))
+                // 自定义存储目录
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("自定义存储位置", style = MaterialTheme.typography.bodyMedium)
+                        Text(if (customBackupDir.isBlank()) "默认: 应用内部存储" else customBackupDir.substringAfterLast(':'),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    }
+                    TextButton(onClick = { dirPicker.launch(null) }) { Text("选择") }
+                    if (customBackupDir.isNotBlank()) {
+                        TextButton(onClick = { customBackupDir = ""; BackupManager.customBackupDir = "" }) { Text("重置") }
+                    }
                 }
                 Spacer(Modifier.height(8.dp))
                 Button(onClick = {
                     scope.launch {
                         busy = true; progressPercent = 0; statusText = "正在备份…"
                         runCatching { BackupManager.createBackup(context, progressCb) }
-                            .onSuccess { f -> localBackups = BackupManager.localBackups(context) }
+                            .onSuccess { localBackups = BackupManager.localBackups(context) }
                             .onFailure { statusText = "备份失败: ${it.message}" }
                         busy = false
                     }
@@ -91,30 +119,42 @@ fun BackupSettingsSection() {
                     Spacer(Modifier.height(4.dp))
                     LinearProgressIndicator(progress = { progressPercent / 100f }, modifier = Modifier.fillMaxWidth())
                 }
+                // 本地备份列表：固定高度滚动，淡化边框
                 if (localBackups.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
-                    Text("本地备份 (${localBackups.size})", style = MaterialTheme.typography.bodySmall)
-                    localBackups.take(5).forEach { file ->
-                        val date = SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date(file.lastModified()))
-                        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("$date (${file.length() / 1024}KB)", style = MaterialTheme.typography.bodySmall)
-                            TextButton(onClick = {
-                                scope.launch {
-                                    busy = true; progressPercent = 0; statusText = "正在恢复…"
-                                    runCatching { BackupManager.restoreBackup(context, file, progressCb) }
-                                        .onFailure { statusText = "恢复失败: ${it.message}" }
-                                    busy = false
+                    Text("本地备份 (${localBackups.size})", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.5f),
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 200.dp),
+                    ) {
+                        LazyColumn(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                            items(localBackups) { file ->
+                                val date = SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date(file.lastModified()))
+                                Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text("$date (${file.length() / 1024}KB)", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                    TextButton(onClick = {
+                                        scope.launch {
+                                            busy = true; progressPercent = 0; statusText = "正在恢复…"
+                                            runCatching { BackupManager.restoreBackup(context, file, progressCb) }
+                                                .onFailure { statusText = "恢复失败: ${it.message}" }
+                                            busy = false
+                                        }
+                                    }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("恢复", style = MaterialTheme.typography.labelSmall) }
+                                    TextButton(onClick = {
+                                        file.delete(); localBackups = BackupManager.localBackups(context)
+                                    }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("删除", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error) }
                                 }
-                            }) { Text("恢复") }
+                            }
                         }
                     }
                 }
-            }
-        }
 
-        // WebDAV 配置
-        SettingsCard(SettingsCardPosition.MIDDLE) {
-            Column(modifier = Modifier.padding(16.dp)) {
+                Spacer(Modifier.height(16.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                Spacer(Modifier.height(12.dp))
+
+                // === WebDAV 云备份区 ===
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("WebDAV 云备份", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                     Switch(checked = webdavEnabled, onCheckedChange = { webdavEnabled = it; WebDavBackup.enabled = it })
@@ -136,22 +176,22 @@ fun BackupSettingsSection() {
                     Switch(checked = skipExisting, onCheckedChange = { skipExisting = it; BackupManager.skipExisting = it })
                 }
                 Spacer(Modifier.height(8.dp))
-                OutlinedTextField(value = webdavUrl, onValueChange = {}, label = { Text("服务器地址") }, readOnly = true, modifier = Modifier.fillMaxWidth(), trailingIcon = { TextButton(onClick = { showUrlDialog = true }) { Text("编辑") } })
+                OutlinedTextField(value = webdavUrl, onValueChange = {}, label = { Text("服务器地址") }, readOnly = true, enabled = false, modifier = Modifier.fillMaxWidth(), trailingIcon = { TextButton(onClick = { showUrlDialog = true }) { Text("编辑") } }, colors = OutlinedTextFieldDefaults.colors(disabledTextColor = MaterialTheme.colorScheme.onSurface, disabledBorderColor = MaterialTheme.colorScheme.outlineVariant, disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant))
                 Spacer(Modifier.height(4.dp))
-                OutlinedTextField(value = webdavUser, onValueChange = {}, label = { Text("用户名") }, readOnly = true, modifier = Modifier.fillMaxWidth(), trailingIcon = { TextButton(onClick = { showUserDialog = true }) { Text("编辑") } })
+                OutlinedTextField(value = webdavUser, onValueChange = {}, label = { Text("用户名") }, readOnly = true, enabled = false, modifier = Modifier.fillMaxWidth(), trailingIcon = { TextButton(onClick = { showUserDialog = true }) { Text("编辑") } }, colors = OutlinedTextFieldDefaults.colors(disabledTextColor = MaterialTheme.colorScheme.onSurface, disabledBorderColor = MaterialTheme.colorScheme.outlineVariant, disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant))
                 Spacer(Modifier.height(4.dp))
-                OutlinedTextField(value = if (webdavPass.isNotEmpty()) "••••••" else "", onValueChange = {}, label = { Text("密码/应用授权码") }, readOnly = true, modifier = Modifier.fillMaxWidth(), trailingIcon = { TextButton(onClick = { showPassDialog = true }) { Text("编辑") } })
+                OutlinedTextField(value = if (webdavPass.isNotEmpty()) "••••••" else "", onValueChange = {}, label = { Text("密码/应用授权码") }, readOnly = true, enabled = false, modifier = Modifier.fillMaxWidth(), trailingIcon = { TextButton(onClick = { showPassDialog = true }) { Text("编辑") } }, colors = OutlinedTextFieldDefaults.colors(disabledTextColor = MaterialTheme.colorScheme.onSurface, disabledBorderColor = MaterialTheme.colorScheme.outlineVariant, disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant))
                 Spacer(Modifier.height(4.dp))
-                OutlinedTextField(value = webdavPath, onValueChange = {}, label = { Text("远程目录") }, readOnly = true, modifier = Modifier.fillMaxWidth(), trailingIcon = { TextButton(onClick = { showPathDialog = true }) { Text("编辑") } })
+                OutlinedTextField(value = webdavPath, onValueChange = {}, label = { Text("远程目录") }, readOnly = true, enabled = false, modifier = Modifier.fillMaxWidth(), trailingIcon = { TextButton(onClick = { showPathDialog = true }) { Text("编辑") } }, colors = OutlinedTextFieldDefaults.colors(disabledTextColor = MaterialTheme.colorScheme.onSurface, disabledBorderColor = MaterialTheme.colorScheme.outlineVariant, disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant))
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // 认证预检按钮
+                // 按钮行：FlowRow适配窄屏
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     OutlinedButton(onClick = {
                         scope.launch {
                             busy = true; statusText = "验证凭据…"
                             WebDavBackup.checkAuth()
-                                .onSuccess { authChecked = true; statusText = "✓ 认证成功" }
-                                .onFailure { authChecked = false; statusText = "✗ ${it.message}"; webdavPass = "" }
+                                .onSuccess { statusText = "✓ 认证成功" }
+                                .onFailure { statusText = "✗ ${it.message}"; webdavPass = "" }
                             busy = false
                         }
                     }, enabled = !busy && WebDavBackup.isConfigured()) { Text("验证连接") }
@@ -180,31 +220,49 @@ fun BackupSettingsSection() {
                     Spacer(Modifier.height(4.dp))
                     LinearProgressIndicator(progress = { progressPercent / 100f }, modifier = Modifier.fillMaxWidth())
                 }
+                // 云端备份列表：同样固定高度滚动+淡化边框
                 if (remoteBackups.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
-                    Text("云端备份 (${remoteBackups.size})", style = MaterialTheme.typography.bodySmall)
-                    remoteBackups.take(10).forEach { rb ->
-                        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text(rb.name.removePrefix("taobox_").removeSuffix(".zip"), style = MaterialTheme.typography.bodySmall)
-                            TextButton(onClick = {
-                                scope.launch {
-                                    busy = true; progressPercent = 0; statusText = "下载并恢复…"
-                                    runCatching {
-                                        val tmp = WebDavBackup.download(rb, context).getOrThrow()
-                                        BackupManager.restoreBackup(context, tmp, progressCb)
-                                    }.onFailure { statusText = "恢复失败: ${it.message}" }
-                                    busy = false
+                    Text("云端备份 (${remoteBackups.size})", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.5f),
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 200.dp),
+                    ) {
+                        LazyColumn(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                            items(remoteBackups) { rb ->
+                                Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text(rb.name.removePrefix("taobox_").removeSuffix(".zip"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                    TextButton(onClick = {
+                                        scope.launch {
+                                            busy = true; progressPercent = 0; statusText = "下载并恢复…"
+                                            runCatching {
+                                                val tmp = WebDavBackup.download(rb, context).getOrThrow()
+                                                BackupManager.restoreBackup(context, tmp, progressCb)
+                                            }.onFailure { statusText = "恢复失败: ${it.message}" }
+                                            busy = false
+                                        }
+                                    }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("恢复", style = MaterialTheme.typography.labelSmall) }
+                                    TextButton(onClick = {
+                                        scope.launch {
+                                            busy = true; statusText = "删除中…"
+                                            WebDavBackup.deleteRemote(rb)
+                                                .onSuccess { remoteBackups = remoteBackups.filter { it.name != rb.name }; statusText = "已删除" }
+                                                .onFailure { statusText = "删除失败: ${it.message}" }
+                                            busy = false
+                                        }
+                                    }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("删除", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error) }
                                 }
-                            }) { Text("恢复") }
+                            }
                         }
                     }
                 }
-            }
-        }
 
-        if (statusText.isNotEmpty()) {
-            SettingsCard(SettingsCardPosition.LAST) {
-                Text(statusText, modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
+                // 状态文本内嵌在同一卡片底部
+                if (statusText.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(statusText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
     }

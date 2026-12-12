@@ -42,6 +42,12 @@ object BackupManager {
     private const val AUTO_BACKUP_SKIP_EXISTING_KEY = "auto_backup_skip_existing"
     private const val ONLY_LATEST_KEY = "backup_only_latest"
     private const val MODULES_KEY = "backup_modules"
+    private const val CUSTOM_DIR_KEY = "backup_custom_dir"
+
+    /** 自定义本地备份存储目录（SAF URI），空=默认内部存储 */
+    var customBackupDir: String
+        get() = KV.get(CUSTOM_DIR_KEY, "")
+        set(v) { KV.put(CUSTOM_DIR_KEY, v) }
 
     // 解压安全限制（参考 legado_NG BackupResources）
     private const val MAX_FILE_SIZE = 256L * 1024 * 1024   // 单文件256MB
