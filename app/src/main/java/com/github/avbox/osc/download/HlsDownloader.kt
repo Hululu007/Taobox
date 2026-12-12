@@ -17,7 +17,14 @@ import javax.crypto.spec.SecretKeySpec
 
 data class HlsVariant(val url: String, val bandwidth: Long)
 
-data class HlsSegment(val index: Int, val url: String, val keyLine: String?, val durationSec: Double = 0.0)
+data class HlsSegment(
+    val index: Int,
+    val url: String,
+    val keyLine: String?,
+    val durationSec: Double = 0.0,
+    /** 备用URL：用跳转前(m3u8请求时)的base解析相对路径得到，404时回退用 */
+    val altUrl: String? = null,
+)
 
 data class HlsPlaylist(
     val segments: List<HlsSegment>,
@@ -48,9 +55,10 @@ class HlsDownloader(
     fun probeIsPlaylist(url: String): Boolean = HttpFetch.probeIsPlaylist(url, headers)
 
     fun parse(url: String, depth: Int = 0): HlsPlaylist {
-        // 取m3u8并拿重定向后的最终URL：相对分片必须按最终host解析
+        // 取m3u8并拿重定向后的最终URL：相对分片优先按最终host解析
         val (text, finalUrl) = HttpFetch.textWithFinalUrl(url, headers)
         val base = finalUrl
+        val altBase = url  // 跳转前的原URL，作为404回退base
         val lines = text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
         if (lines.isEmpty()) error("empty playlist")
         if (!lines.first().startsWith("#EXTM3U")) error("not a playlist")
@@ -81,7 +89,10 @@ class HlsDownloader(
                 line.startsWith("#EXT-X-KEY") -> pendingKey = line
                 line.startsWith("#") -> Unit
                 else -> {
-                    segments += HlsSegment(idx++, absolute(base, line), pendingKey, pendingDuration)
+                    val primary = absolute(base, line)
+                    // 备用：用跳转前base解析，404时回退（覆盖"只对m3u8跳转、分片仍在原host"的源）
+                    val alt = absolute(altBase, line).takeIf { it != primary && !line.startsWith("http") }
+                    segments += HlsSegment(idx++, primary, pendingKey, pendingDuration, alt)
                     pendingKey = null
                     pendingDuration = 0.0
                 }
@@ -98,7 +109,7 @@ class HlsDownloader(
         var sum = 0L
         var counted = 0
         for (seg in samples) {
-            val len = HttpFetch.contentLength(seg.url, headers)
+            val len = segmentLength(seg)
             if (len > 0) {
                 sum += len
                 counted++
@@ -109,6 +120,17 @@ class HlsDownloader(
         return avg * playlist.segments.size
     }
 
+    /** 探测分片长度：主地址失败则用备用地址。 */
+    private fun segmentLength(seg: HlsSegment): Long {
+        for (target in listOfNotNull(seg.url, seg.altUrl)) {
+            val len = runCatching { HttpFetch.contentLength(target, headers) }.getOrDefault(-1L)
+            if (len > 0) return len
+            val byGet = runCatching { HttpFetch.contentLengthByGet(target, headers) }.getOrDefault(-1L)
+            if (byGet > 0) return byGet
+        }
+        return -1L
+    }
+
     /** 探测整个视频的总大小：优先分片实测，失败用真实时长×码率估算。 */
     fun probeVideoTotalBytes(playlist: HlsPlaylist): Long {
         // 1) 分片采样（HEAD 被拒时用 GET Range 兜底）
@@ -116,11 +138,8 @@ class HlsDownloader(
         var sum = 0L
         var counted = 0
         for (seg in samples) {
-            val len = HttpFetch.contentLength(seg.url, headers)
-            if (len <= 0) {
-                val byGet = HttpFetch.contentLengthByGet(seg.url, headers)
-                if (byGet > 0) { sum += byGet; counted++ }
-            } else { sum += len; counted++ }
+            val len = segmentLength(seg)
+            if (len > 0) { sum += len; counted++ }
         }
         if (counted > 0) {
             val avg = sum / counted
@@ -161,8 +180,8 @@ class HlsDownloader(
         val workers = Executors.newFixedThreadPool(maxThreads)
         // 分片域名预解析：分片 URL 通常只有 1-3 个不同 host，预先并发解析好，
         // 避免每个分片请求都现做一次 DNS（DoH+系统DNS 竞速要几十毫秒）。
-        val hosts = segments.mapNotNull { seg ->
-            runCatching { java.net.URL(seg.url).host }.getOrNull()
+        val hosts = segments.flatMap { seg ->
+            listOfNotNull(seg.url, seg.altUrl).mapNotNull { u -> runCatching { java.net.URL(u).host }.getOrNull() }
         }.distinct()
         if (hosts.isNotEmpty()) {
             val dnsPool = java.util.concurrent.Executors.newFixedThreadPool(hosts.size)
@@ -316,25 +335,28 @@ class HlsDownloader(
         var lastErr: Throwable? = null
         repeat(5) { attempt ->
             if (attempt > 0) Thread.sleep(500L shl (attempt - 1))
-            runCatching {
-                var data = HttpFetch.bytesHls(seg.url, headers)
-                val key = seg.keyLine
-                if (key != null) {
-                    val method = Regex("METHOD=([A-Za-z0-9-]+)").find(key)?.groupValues?.get(1) ?: "NONE"
-                    if (method.equals("AES-128", ignoreCase = true)) {
-                        val uri = Regex("URI=\"([^\"]+)\"").find(key)?.groupValues?.get(1)
-                        val ivHex = Regex("IV=0x([0-9A-Fa-f]+)").find(key)?.groupValues?.get(1)
-                        if (uri != null) {
-                            val keyUrl = absolute(seg.url, uri)
-                            val keyBytes = keyCache.getOrPut(keyUrl) { fetchBytes(keyUrl) }
-                            data = decryptAes128(data, keyBytes, ivHex, seg.index)
+            // 主地址失败时用备用地址（跳转前base解析的）再试一次
+            for (target in listOfNotNull(seg.url, seg.altUrl)) {
+                runCatching {
+                    var data = HttpFetch.bytesHls(target, headers)
+                    val key = seg.keyLine
+                    if (key != null) {
+                        val method = Regex("METHOD=([A-Za-z0-9-]+)").find(key)?.groupValues?.get(1) ?: "NONE"
+                        if (method.equals("AES-128", ignoreCase = true)) {
+                            val uri = Regex("URI=\"([^\"]+)\"").find(key)?.groupValues?.get(1)
+                            val ivHex = Regex("IV=0x([0-9A-Fa-f]+)").find(key)?.groupValues?.get(1)
+                            if (uri != null) {
+                                val keyUrl = absolute(target, uri)
+                                val keyBytes = keyCache.getOrPut(keyUrl) { fetchBytes(keyUrl) }
+                                data = decryptAes128(data, keyBytes, ivHex, seg.index)
+                            }
                         }
                     }
+                    return Result(data)
+                }.onFailure { err ->
+                    lastErr = err
+                    AppLog.i("hls seg fail attempt=$attempt idx=${seg.index} code=${err.message?.take(80)} url=${target.take(90)}")
                 }
-                return Result(data)
-            }.onFailure { err ->
-                lastErr = err
-                AppLog.i("hls seg fail attempt=$attempt idx=${seg.index} code=${err.message?.take(80)} url=${seg.url.take(90)}")
             }
         }
         throw lastErr ?: IllegalStateException("segment fetch failed")
