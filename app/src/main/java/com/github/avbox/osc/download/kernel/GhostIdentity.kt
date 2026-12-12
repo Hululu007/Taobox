@@ -109,16 +109,67 @@ object GhostIdentity {
         return (p.ua to merged)
     }
 
-    /** 常用预设模板：移动端 UA + Referer（多数国内视频站需要）。 */
+    /**
+     * 内置默认预设。
+     *
+     * Ghost-Downloader-3 自己只内置 1 条（百度网盘），因为它是桌面端、用户自己配。
+     * 我们是影视 App，国内源的 UA/Referer 规律固定，内置一批更有用：
+     *  - 长视频 CDN（xgplay 系）：移动端 UA + 同域 Referer，否则分片 403/404
+     *  - M3U8/直播 CDN：移动端 UA + Referer 防防盗链
+     *  - BT/磁力：不做 UA 改写（走 Python 内核）
+     */
     fun defaultPresets(): List<Preset> = listOf(
         Preset(
             enabled = true,
-            hosts = listOf("*.xgplay17.com", "*.xgplay13.com", "*.dibgrt.com"),
-            ua = "Mozilla/5.0 (Linux; Android 15; ASUS_AI2205_A) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
+            hosts = listOf(
+                "*.xgplay17.com", "*.xgplay13.com", "*.xgplay18.com",
+                "*.dibgrt.com", "*.dibgrt1.com",
+            ),
+            ua = "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
             headers = mapOf(
                 "Referer" to "https://svip.xgplay17.com/",
                 "Origin" to "https://svip.xgplay17.com",
             ),
+        ),
+        Preset(
+            enabled = true,
+            hosts = listOf(
+                "*.douyinbyte.com", "*.zjcdn.com", "*.bytecdn.com",
+                "*.ixigua.com", "*.pstatp.com", "*.snssdk.com",
+                "*.mcdn.bzqitb.com", "*.alicdn.com",
+            ),
+            ua = "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
+            headers = mapOf(
+                "Referer" to "https://www.douyin.com/",
+            ),
+        ),
+        Preset(
+            enabled = true,
+            hosts = listOf(
+                "*.bilivideo.com", "*.hdslb.com", "*.bilivideo.cn",
+                "*.bilivideo.com", "*.biliapi.net",
+            ),
+            ua = "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
+            headers = mapOf(
+                "Referer" to "https://www.bilibili.com/",
+                "Origin" to "https://www.bilibili.com",
+            ),
+        ),
+        Preset(
+            enabled = true,
+            hosts = listOf(
+                "*.youku.com", "*.tudou.com", "*.iqiyi.com", "*.qiyipic.com",
+                "*.mgtv.com", "*.qq.com", "*.gtimg.com",
+            ),
+            ua = "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
+            headers = emptyMap(),
+        ),
+        // 百度网盘：Ghost 内置的那条（UA 伪造成客户端标识）
+        Preset(
+            enabled = true,
+            hosts = listOf("*.pcs.baidu.com"),
+            ua = "pan.baidu.com",
+            headers = emptyMap(),
         ),
     )
 }

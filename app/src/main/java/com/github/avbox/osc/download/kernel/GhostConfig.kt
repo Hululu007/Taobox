@@ -34,10 +34,23 @@ object GhostConfig {
     /** 读取身份预设。 */
     fun identity(): List<GhostIdentity.Preset> = GhostIdentity.presets()
 
-    /** 写入默认预设（首次开启时）。 */
+    /**
+     * 写入默认预设：只补缺失的，不覆盖用户已有的。
+     * 用户可能自己配了更合适的规则，不能被内置预设冲掉。
+     */
     fun initDefaultIdentity() {
-        if (!hasIdentity()) {
+        val existing = GhostIdentity.presets()
+        if (existing.isEmpty()) {
             GhostIdentity.save(GhostIdentity.defaultPresets())
+            return
+        }
+        // 已有的 hosts 集合里已覆盖的域名组不再重复添加
+        val covered = existing.flatMap { it.hosts }.map { it.lowercase() }.toSet()
+        val missing = GhostIdentity.defaultPresets().filter { p ->
+            p.hosts.none { it.lowercase() in covered }
+        }
+        if (missing.isNotEmpty()) {
+            GhostIdentity.save(existing + missing)
         }
     }
 }

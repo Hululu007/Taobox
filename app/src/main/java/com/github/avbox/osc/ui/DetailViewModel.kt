@@ -1470,6 +1470,8 @@ class DetailViewModel : ViewModel(), TmdbPosterCache {
                             if (probe.ok && probe.size > 0 && probe.supportsRange) {
                                 // 支持断点 → 启用 Ghost 内核（动态拆分+自动加速+.ghd断点）
                                 com.github.avbox.osc.download.kernel.GhostConfig.enabled = true
+                                // 首次启用时补齐内置身份预设（用户自己配的不覆盖）
+                                com.github.avbox.osc.download.kernel.GhostConfig.initDefaultIdentity()
                             }
                             val queued = OfflineStore.enqueue(name, epName, resolved.url, resolved.headers)
                             if (queued.isNotEmpty() && probe.ok && probe.size > 0) {
