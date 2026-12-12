@@ -246,10 +246,18 @@ fun BackupSettingsSection() {
                                     Text(rb.name.removePrefix("taobox_").removeSuffix(".zip"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                                     TextButton(onClick = {
                                         scope.launch {
-                                            busy = true; progressPercent = 0; statusText = "下载并恢复…"
+                                            busy = true; progressPercent = 0; statusText = "下载云端备份…"
                                             runCatching {
                                                 val tmp = WebDavBackup.download(rb, context).getOrThrow()
-                                                BackupManager.restoreBackup(context, tmp, progressCb)
+                                                // 复制到本地备份目录（自选或默认），再恢复
+                                                val localDir = BackupManager.resolveBackupDir(context)
+                                                localDir.mkdirs()
+                                                val localFile = java.io.File(localDir, rb.name)
+                                                tmp.copyTo(localFile, overwrite = true)
+                                                tmp.delete()
+                                                localBackups = BackupManager.localBackups(context)
+                                                statusText = "已保存到本地，正在恢复…"
+                                                BackupManager.restoreBackup(context, localFile, progressCb)
                                             }.onFailure { statusText = "恢复失败: ${it.message}" }
                                             busy = false
                                         }

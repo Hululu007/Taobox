@@ -135,13 +135,56 @@ object BackupManager {
     /** 进度回调 */
     fun interface ProgressCallback { fun onProgress(percent: Int, message: String) }
 
+    /** 解析本地备份目录：自定义路径优先，否则默认内部存储 */
+    fun resolveBackupDir(context: Context): File {
+        val custom = customBackupDir
+        if (custom.isNotBlank()) {
+            try {
+                // SAF tree URI → 通过DocumentFile获取实际可写路径
+                val uri = android.net.Uri.parse(custom)
+                if (custom.startsWith("content://")) {
+                    val tree = androidx.documentfile.provider.DocumentFile.fromTreeUri(context, uri)
+                    if (tree != null && tree.canWrite()) {
+                        // DocumentFile.uri对应的实际文件系统路径
+                        val docId = android.provider.DocumentsContract.getTreeDocumentId(uri)
+                        // 外部存储: /storage/emulated/0/xxx 格式
+                        val split = docId.split(":")
+                        if (split.size >= 2) {
+                            val root = if (split[0] == "primary") "/storage/emulated/0" else "/storage/${split[0]}"
+                            val path = "$root/${split[1]}/backups"
+                            val dir = File(path)
+                            dir.mkdirs()
+                            if (dir.canWrite()) return dir
+                        }
+                    }
+                } else if (custom.startsWith("file://")) {
+                    val dir = File(android.net.Uri.parse(custom).path ?: "")
+                    dir.mkdirs()
+                    if (dir.canWrite()) return dir
+                } else if (custom.startsWith("/")) {
+                    val dir = File(custom)
+                    dir.mkdirs()
+                    if (dir.canWrite()) return dir
+                }
+            } catch (_: Exception) {}
+        }
+        return File(context.filesDir, BACKUP_DIR).apply { mkdirs() }
+    }
+
+    /** 将备份文件写入指定目录（支持SAF content://） */
+    fun writeBackupToDir(context: Context, source: File, targetDir: File): File {
+        val target = File(targetDir, source.name)
+        source.copyTo(target, overwrite = true)
+        return target
+    }
+
     suspend fun createBackup(context: Context, progress: ProgressCallback? = null): File = mutex.withLock {
         withContext(Dispatchers.IO) {
             val modules = selectedModules()
             require(modules.isNotEmpty()) { "请至少选择一个备份模块" }
             progress?.onProgress(5, "准备备份…")
 
-            val dir = File(context.filesDir, BACKUP_DIR).apply { mkdirs() }
+            val dir = resolveBackupDir(context)
             val fileName = if (onlyLatest) "taobox_backup_latest.zip"
             else "taobox_backup_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.zip"
             val file = File(dir, fileName)
@@ -293,7 +336,7 @@ object BackupManager {
     data class RestoreResult(val kvCount: Int, val recordCount: Int, val collectCount: Int, val followCount: Int)
 
     fun localBackups(context: Context): List<File> =
-        File(context.filesDir, BACKUP_DIR).listFiles()
+        resolveBackupDir(context).listFiles()
             ?.filter { it.name.startsWith("taobox_backup_") && it.extension == "zip" }
             ?.sortedByDescending { it.lastModified() }
             ?: emptyList()
