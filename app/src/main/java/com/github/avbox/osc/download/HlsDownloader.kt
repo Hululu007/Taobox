@@ -48,7 +48,9 @@ class HlsDownloader(
     fun probeIsPlaylist(url: String): Boolean = HttpFetch.probeIsPlaylist(url, headers)
 
     fun parse(url: String, depth: Int = 0): HlsPlaylist {
-        val text = fetchText(url)
+        // 取m3u8并拿重定向后的最终URL：相对分片必须按最终host解析
+        val (text, finalUrl) = HttpFetch.textWithFinalUrl(url, headers)
+        val base = finalUrl
         val lines = text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
         if (lines.isEmpty()) error("empty playlist")
         if (!lines.first().startsWith("#EXTM3U")) error("not a playlist")
@@ -58,7 +60,7 @@ class HlsDownloader(
             if (line.startsWith("#EXT-X-STREAM-INF")) {
                 val bw = Regex("BANDWIDTH=(\\d+)").find(line)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
                 val next = lines.getOrNull(i + 1)
-                if (next != null && !next.startsWith("#")) variants += HlsVariant(absolute(url, next), bw)
+                if (next != null && !next.startsWith("#")) variants += HlsVariant(absolute(base, next), bw)
             }
         }
         if (variants.isNotEmpty() && depth < MAX_VARIANT_DEPTH) {
@@ -79,7 +81,7 @@ class HlsDownloader(
                 line.startsWith("#EXT-X-KEY") -> pendingKey = line
                 line.startsWith("#") -> Unit
                 else -> {
-                    segments += HlsSegment(idx++, absolute(url, line), pendingKey, pendingDuration)
+                    segments += HlsSegment(idx++, absolute(base, line), pendingKey, pendingDuration)
                     pendingKey = null
                     pendingDuration = 0.0
                 }

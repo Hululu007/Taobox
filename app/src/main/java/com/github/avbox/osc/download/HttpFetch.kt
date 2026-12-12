@@ -103,6 +103,20 @@ object HttpFetch {
         return String(bytes(url, headers), Charsets.UTF_8)
     }
 
+    /**
+     * 取文本并返回重定向后的最终URL。
+     * HLS的m3u8常有302跳转(如 svip.xgplay17.com → svip17.dibgrt.com)，
+     * 相对分片路径必须按最终URL解析，否则分片会落在旧host上返回404。
+     */
+    fun textWithFinalUrl(url: String, headers: Map<String, String> = emptyMap()): Pair<String, String> {
+        client.newCall(request(url, headers)).execute().use { resp ->
+            if (!resp.isSuccessful) throw IllegalStateException("http ${resp.code} for $url")
+            val body = resp.body?.string() ?: ""
+            val finalUrl = resp.request.url.toString()
+            return body to finalUrl
+        }
+    }
+
     fun headBytes(url: String, count: Int, headers: Map<String, String> = emptyMap()): ByteArray {
         client.newCall(request(url, headers)).execute().use { resp ->
             if (!resp.isSuccessful) throw IllegalStateException("http ${resp.code} for $url")
