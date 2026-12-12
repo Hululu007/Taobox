@@ -21,9 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Pause
@@ -64,59 +62,33 @@ fun OfflinePage(contentPadding: PaddingValues, onPlay: (OfflineEpisode) -> Unit)
     }
     val grouped = episodes.groupBy { it.vodName }
 
-    // 粘贴直链下载（Ghost 招牌用法）：贴链接 → 统一探测 → 可选测速 → 入队下载
-    var showPaste by remember { mutableStateOf(false) }
-
-    if (episodes.isEmpty() && active.isEmpty()) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            EmptyOffline()
-            FloatingActionButton(
-                onClick = { showPaste = true },
-                modifier = Modifier.align(Alignment.BottomEnd).padding(24.dp),
-            ) {
-                Icon(Icons.Filled.Add, contentDescription = "粘贴直链下载")
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = contentPadding.calculateTopPadding() + 8.dp,
+            bottom = contentPadding.calculateBottomPadding() + 24.dp,
+        ),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (active.isNotEmpty()) {
+            item { SectionTitle("正在下载 ${active.size}") }
+            items(active, key = { it.key }) { task -> ActiveTaskRow(task) }
+        }
+        grouped.entries.sortedByDescending { it.value.size }.forEach { (vodName, list) ->
+            item(key = "hdr-$vodName") {
+                VodGroupHeader(
+                    vodName = vodName,
+                    count = list.size,
+                    totalBytes = list.sumOf { it.totalBytes },
+                    onPlayAll = { list.firstOrNull()?.let(onPlay) },
+                )
+            }
+            items(list.sortedBy { it.episodeName }, key = { it.key }) { ep ->
+                OfflineRow(ep, onPlay)
             }
         }
-    } else {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = contentPadding.calculateTopPadding() + 8.dp,
-                bottom = contentPadding.calculateBottomPadding() + 24.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            if (active.isNotEmpty()) {
-                item { SectionTitle("正在下载 ${active.size}") }
-                items(active, key = { it.key }) { task -> ActiveTaskRow(task) }
-            }
-            grouped.entries.sortedByDescending { it.value.size }.forEach { (vodName, list) ->
-                item(key = "hdr-$vodName") {
-                    VodGroupHeader(
-                        vodName = vodName,
-                        count = list.size,
-                        totalBytes = list.sumOf { it.totalBytes },
-                        onPlayAll = { list.firstOrNull()?.let(onPlay) },
-                    )
-                }
-                items(list.sortedBy { it.episodeName }, key = { it.key }) { ep ->
-                    OfflineRow(ep, onPlay)
-                }
-            }
-        }
-    }
-
-    if (showPaste) {
-        PasteDownloadDialog(
-            onDismiss = { showPaste = false },
-            onConfirm = { url, headers ->
-                showPaste = false
-                val name = com.github.avbox.osc.download.kernel.GhostProbe.guessName(url)
-                OfflineStore.enqueue("直链下载", name, url, headers)
-            },
-        )
     }
 }
 

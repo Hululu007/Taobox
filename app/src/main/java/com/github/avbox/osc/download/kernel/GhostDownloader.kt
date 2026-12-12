@@ -125,11 +125,18 @@ class GhostDownloader(
 
         // 1) 探测文件大小与 Range 支持
         val probe = probe(url, reqHeaders)
+        // 探测失败不直接报错：降级为未知长度的单流下载（Ghost 的 SpecialFileSize.UNKNOWN 处理），
+        // 避免"探不到大小就完全下不了"
         if (probe == null) {
-            return Result(false, 0, 0, "无法获取文件信息")
+            DiagLog.i(TAG, "probe failed, fallback to single stream")
+            return downloadUnknownLength(url, target, reqHeaders, listener)
         }
         val total = probe.total
         val supportsRange = probe.supportsRange
+        if (total <= 0) {
+            DiagLog.i(TAG, "size unknown, single stream mode")
+            return downloadUnknownLength(url, target, reqHeaders, listener)
+        }
 
         // 2) 恢复断点
         val resumed = if (record != null) GhostRecord.load(record) else emptyList()
@@ -288,6 +295,61 @@ class GhostDownloader(
         units.add(newUnit)
         submit(pool, futures, newUnit, url, reqHeaders, output)
         DiagLog.i(TAG, "splitSlowest unit=${slowest.id} ${slowest.start}-${slowest.end} + new=${newUnit.id} ${newUnit.start}-${newUnit.end}")
+    }
+
+    /**
+     * 未知长度 / 不支持 Range 时的单流下载（Ghost 的 UNKNOWN 分支）。
+     * 边下边统计，实时回调进度与速度。
+     */
+    private fun downloadUnknownLength(
+        url: String,
+        target: File,
+        reqHeaders: Map<String, String>,
+        listener: ProgressListener?,
+    ): Result {
+        return runCatching {
+            val req = okhttp3.Request.Builder().url(url)
+            reqHeaders.forEach { (k, v) -> req.header(k, v) }
+            req.header("Accept-Encoding", "identity")
+            client.newCall(req.build()).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    return@runCatching Result(false, 0, -1L, "http ${resp.code} for $url")
+                }
+                val total = resp.header("Content-Length")?.trim()?.toLongOrNull() ?: -1L
+                val body = resp.body ?: return@runCatching Result(false, 0, total, "空响应")
+                var read = 0L
+                val t0 = System.currentTimeMillis()
+                var lastTick = t0
+                var lastBytes = 0L
+                body.byteStream().use { input ->
+                    val out = target.outputStream()
+                    val buf = ByteArray(BUFFER)
+                    while (true) {
+                        if (canceled.get()) throw IOException("已取消")
+                        val n = input.read(buf)
+                        if (n == -1) break
+                        out.write(buf, 0, n)
+                        read += n
+                        val now = System.currentTimeMillis()
+                        if (now - lastTick >= 1000) {
+                            val speed = (read - lastBytes) * 1000L / (now - lastTick)
+                            lastBytes = read
+                            lastTick = now
+                            listener?.onProgress(read, total, speed)
+                        }
+                    }
+                    out.flush()
+                    out.close()
+                }
+                val elapsed = System.currentTimeMillis() - t0
+                val speed = if (elapsed > 0) read * 1000L / elapsed else 0L
+                listener?.onProgress(read, total, speed)
+                DiagLog.i(TAG, "single stream ok read=$read total=$total")
+                Result(true, read, total, null)
+            }
+        }.getOrElse {
+            Result(false, 0, -1L, it.message)
+        }
     }
 
     /** 失败分片重投。 */
@@ -462,36 +524,34 @@ class GhostDownloader(
             val totalSize = if (total > 0) total else offset
 
             val output = RandomAccessFile(target, "rw")
+            val pool = Executors.newFixedThreadPool((maxWorkers + 4).coerceAtMost(32))
+            val received = AtomicLong(0)
+            val futures = ConcurrentHashMap<Int, Future<*>>()
+            val idx = java.util.concurrent.atomic.AtomicInteger(0)
             try {
-                val pool = Executors.newFixedThreadPool((maxWorkers + 4).coerceAtMost(32))
-                val received = AtomicLong(0)
-                val futures = ConcurrentHashMap<Int, Future<*>>()
-                val idx = java.util.concurrent.atomic.AtomicInteger(0)
-                try {
-                    hlsUnits.forEach { (seg, off) ->
-                        futures[idx.getAndIncrement()] = pool.submit {
-                            runCatching {
-                                val data = HttpFetchProbe.bytes(seg.url, headers)
-                                synchronized(output) {
-                                    output.seek(off)
-                                    output.write(data)
-                                }
-                                received.addAndGet(data.size.toLong())
-                                listener?.onProgress(received.get(), totalSize, 0L)
-                            }.onFailure { e ->
-                                DiagLog.i(TAG, "hls seg ${seg.index} failed: ${e.message}")
-                                throw e
+                hlsUnits.forEach { (seg, off) ->
+                    futures[idx.getAndIncrement()] = pool.submit {
+                        runCatching {
+                            val data = HttpFetchProbe.bytes(seg.url, headers)
+                            synchronized(output) {
+                                output.seek(off)
+                                output.write(data)
                             }
+                            received.addAndGet(data.size.toLong())
+                            listener?.onProgress(received.get(), totalSize, 0L)
+                        }.onFailure { e ->
+                            DiagLog.i(TAG, "hls seg ${seg.index} failed: ${e.message}")
+                            throw e
                         }
                     }
-                    futures.values.forEach { it.get() }
-                } finally {
-                    pool.shutdownNow()
-                    runCatching { output.close() }
                 }
-                DiagLog.i(TAG, "hls download ok received=${received.get()} total=$totalSize")
-                Result(true, received.get(), totalSize, null)
+                futures.values.forEach { it.get() }
+            } finally {
+                pool.shutdownNow()
+                runCatching { output.close() }
             }
+            DiagLog.i(TAG, "hls download ok received=${received.get()} total=$totalSize")
+            Result(true, received.get(), totalSize, null)
         }.getOrElse {
             DiagLog.i(TAG, "hls download failed: ${it.message}")
             Result(false, 0, -1L, it.message)
@@ -500,6 +560,6 @@ class GhostDownloader(
 
     /** 取 URL 的 host。 */
     private fun hostOf(url: String): String? = runCatching {
-        okhttp3.HttpUrl.Companion.toHttpUrlOrNull(url)?.host
+        url.toHttpUrlOrNull()?.host
     }.getOrNull()
 }

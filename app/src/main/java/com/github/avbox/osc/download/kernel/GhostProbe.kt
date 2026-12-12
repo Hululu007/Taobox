@@ -381,6 +381,6 @@ object GhostProbe {
 
     /** 取 host。 */
     private fun hostOf(url: String): String? = runCatching {
-        okhttp3.HttpUrl.Companion.toHttpUrlOrNull(url)?.host
+        url.toHttpUrlOrNull()?.host
     }.getOrNull()
 }

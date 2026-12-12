@@ -1475,12 +1475,12 @@ class DetailViewModel : ViewModel(), TmdbPosterCache {
                         if (probe.supportsRange) {
                             com.github.avbox.osc.download.kernel.GhostConfig.enabled = true
                         }
-                        // 回写探测大小，UI 立即能显示总量（之前有的源探不到大小）
-                        if (queued.isNotEmpty()) {
-                            OfflineStore.updateProbeInfo(queued, probe.size, -1L)
-                        }
                     }
                     val queued = OfflineStore.enqueue(name, epName, resolved.url, resolved.headers)
+                    // 探测结果回写任务，UI 立即能显示总量（之前有的源探不到大小）
+                    if (queued.isNotEmpty() && probe.ok && probe.size > 0) {
+                        OfflineStore.updateProbeInfo(queued, probe.size, -1L)
+                    }
                     com.github.avbox.osc.util.DiagLog.i(
                         "CACHE",
                         "cache resolve ok $name / $epName url=${resolved.url.take(70)} queued=${queued.isNotEmpty()}",
