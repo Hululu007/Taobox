@@ -94,6 +94,17 @@ fun BackupSettingsSection() {
                         webdavEnabled = it; WebDavBackup.enabled = it
                     })
                 }
+                Spacer(Modifier.height(4.dp))
+                var dailyOnly by remember { mutableStateOf(com.github.avbox.osc.backup.BackupManager.dailyOnly) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("仅每天备份一次", style = MaterialTheme.typography.bodyMedium)
+                        Text("关闭则每次退出都备份", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = dailyOnly, onCheckedChange = {
+                        dailyOnly = it; com.github.avbox.osc.backup.BackupManager.dailyOnly = it
+                    })
+                }
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(value = webdavUrl, onValueChange = {}, label = { Text("服务器地址") }, readOnly = true,
                     modifier = Modifier.fillMaxWidth(),

@@ -34,12 +34,19 @@ object BackupManager {
     private const val META_FILE = "meta.json"
     private const val MAX_LOCAL_BACKUPS = 10
     private const val LAST_AUTO_BACKUP_KEY = "last_auto_backup_ts"
+    private const val AUTO_BACKUP_DAILY_ONLY_KEY = "auto_backup_daily_only"
 
     // 防并发备份（参考 legado_NG Backup.mutex）
     private val mutex = kotlinx.coroutines.sync.Mutex()
 
-    /** 每天最多自动备份一次（参考 legado_NG shouldBackup） */
+    /** 自动备份频率开关：true=每天最多一次，false=每次退出都备份 */
+    var dailyOnly: Boolean
+        get() = com.github.avbox.osc.util.KV.get(AUTO_BACKUP_DAILY_ONLY_KEY, true)
+        set(v) { com.github.avbox.osc.util.KV.put(AUTO_BACKUP_DAILY_ONLY_KEY, v) }
+
+    /** 每天最多自动备份一次（dailyOnly=true时生效） */
     fun shouldAutoBackup(): Boolean {
+        if (!dailyOnly) return true
         val last = com.github.avbox.osc.util.KV.get(LAST_AUTO_BACKUP_KEY, 0L)
         return last + 86400_000L < System.currentTimeMillis()
     }
