@@ -70,23 +70,42 @@ fun BackupSettingsSection() {
     }
 
     SettingsGroup(title = "备份与恢复") {
-        // 模块化选择
+        // 模块化选择 — 抽屉弹窗
         SettingsCard(SettingsCardPosition.FIRST) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text("备份内容", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(8.dp))
-                BackupManager.Module.entries.forEach { module ->
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        Checkbox(
-                            checked = module.id in selectedModules,
-                            onCheckedChange = { checked ->
-                                selectedModules = if (checked) selectedModules + module.id else selectedModules - module.id
-                                BackupManager.setSelectedModules(selectedModules)
-                            },
-                        )
-                        Text(module.label, style = MaterialTheme.typography.bodyMedium)
-                    }
+            var showModuleSheet by remember { mutableStateOf(false) }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("备份内容", style = MaterialTheme.typography.titleMedium)
+                    Text("${selectedModules.size}/${BackupManager.Module.entries.size} 项已选", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                TextButton(onClick = { showModuleSheet = true }) { Text("选择") }
+            }
+            if (showModuleSheet) {
+                AlertDialog(
+                    onDismissRequest = { showModuleSheet = false },
+                    title = { Text("选择备份内容") },
+                    text = {
+                        Column {
+                            BackupManager.Module.entries.forEach { module ->
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                    Checkbox(
+                                        checked = module.id in selectedModules,
+                                        onCheckedChange = { checked ->
+                                            selectedModules = if (checked) selectedModules + module.id else selectedModules - module.id
+                                            BackupManager.setSelectedModules(selectedModules)
+                                        },
+                                    )
+                                    Text(module.label, style = MaterialTheme.typography.bodyMedium)
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = { TextButton(onClick = { showModuleSheet = false }) { Text("确定") } },
+                )
             }
         }
 
