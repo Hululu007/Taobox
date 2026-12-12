@@ -184,10 +184,11 @@ object BackupManager {
             require(modules.isNotEmpty()) { "请至少选择一个备份模块" }
             progress?.onProgress(5, "准备备份…")
 
-            val dir = resolveBackupDir(context)
+            // 始终先写到内部存储（避免Scoped Storage EPERM）
+            val internalDir = File(context.filesDir, BACKUP_DIR).apply { mkdirs() }
             val fileName = if (onlyLatest) "taobox_backup_latest.zip"
             else "taobox_backup_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.zip"
-            val file = File(dir, fileName)
+            val file = File(internalDir, fileName)
 
             val store = MMKV.mmkvWithID("avbox_kv", MMKV.SINGLE_PROCESS_MODE)
             val keys = store.allKeys() ?: emptyArray()
@@ -240,11 +241,29 @@ object BackupManager {
             }
             progress?.onProgress(90, "打包完成")
 
-            // 清理旧本地备份
-            dir.listFiles()?.filter { it.name.startsWith("taobox_backup_") && it.extension == "zip" }
+            // 清理旧本地备份（内部存储）
+            internalDir.listFiles()?.filter { it.name.startsWith("taobox_backup_") && it.extension == "zip" }
                 ?.sortedByDescending { it.lastModified() }
                 ?.drop(MAX_LOCAL_BACKUPS)
                 ?.forEach { it.delete() }
+
+            // 如果选了自定义SAF目录，通过ContentResolver复制过去（避免EPERM）
+            val custom = customBackupDir
+            if (custom.isNotBlank() && custom.startsWith("content://")) {
+                try {
+                    val treeUri = android.net.Uri.parse(custom)
+                    val tree = androidx.documentfile.provider.DocumentFile.fromTreeUri(context, treeUri)
+                    if (tree != null && tree.canWrite()) {
+                        tree.findFile(fileName)?.delete()
+                        val dest = tree.createFile("application/zip", fileName)
+                        if (dest != null) {
+                            context.contentResolver.openOutputStream(dest.uri)?.use { out ->
+                                file.inputStream().use { it.copyTo(out) }
+                            }
+                        }
+                    }
+                } catch (_: Exception) { /* SAF复制失败不影响内部备份 */ }
+            }
 
             progress?.onProgress(100, "备份成功: ${file.name}")
             file
@@ -335,11 +354,33 @@ object BackupManager {
 
     data class RestoreResult(val kvCount: Int, val recordCount: Int, val collectCount: Int, val followCount: Int)
 
-    fun localBackups(context: Context): List<File> =
-        resolveBackupDir(context).listFiles()
+    fun localBackups(context: Context): List<File> {
+        // 内部存储备份始终列出
+        val internal = File(context.filesDir, BACKUP_DIR).listFiles()
             ?.filter { it.name.startsWith("taobox_backup_") && it.extension == "zip" }
-            ?.sortedByDescending { it.lastModified() }
             ?: emptyList()
+        // SAF自定义目录通过DocumentFile列出（返回虚拟File用于显示，恢复时用ContentResolver读）
+        val custom = customBackupDir
+        if (custom.isNotBlank() && custom.startsWith("content://")) {
+            try {
+                val tree = androidx.documentfile.provider.DocumentFile.fromTreeUri(context, android.net.Uri.parse(custom))
+                val safFiles = tree?.listFiles()?.filter {
+                    it.isFile && it.name?.startsWith("taobox_backup_") == true && it.name?.endsWith(".zip") == true
+                }?.mapNotNull { doc ->
+                    // 用cacheDir临时文件映射SAF文档，恢复时按需下载
+                    val tmp = File(context.cacheDir, "saf_${doc.name}")
+                    if (!tmp.exists()) {
+                        context.contentResolver.openInputStream(doc.uri)?.use { input ->
+                            tmp.outputStream().use { input.copyTo(it) }
+                        }
+                    }
+                    if (tmp.exists()) tmp else null
+                } ?: emptyList()
+                return (internal + safFiles).sortedByDescending { it.lastModified() }
+            } catch (_: Exception) {}
+        }
+        return internal.sortedByDescending { it.lastModified() }
+    }
 
     private fun aesEncrypt(plain: String): String {
         val cipher = Cipher.getInstance("AES/ECB/PKCS5Padding")
