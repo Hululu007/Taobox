@@ -318,7 +318,9 @@ class GhostDownloader(
                 var request = okhttp3.Request.Builder().url(url)
                 reqHeaders.forEach { (k, v) -> request.header(k, v) }
                 if (unit.end > 0) {
-                    request.header("Range", "bytes=${unit.position}-${unit.end}")
+                    // Ghost 用开放区间 bytes=N-（服务端自行决定长度），
+                    // 固定 end 在服务端长度与本地推算不一致时会直接失败
+                    request.header("Range", "bytes=${unit.position}-")
                     request.header("Accept-Encoding", "identity")
                 }
                 client.newCall(request.build()).execute().use { resp ->
@@ -330,9 +332,11 @@ class GhostDownloader(
                         throw IOException(msg)
                     }
                     // 严格 Range 校验（RFC 9110）
+                    // 开放区间 bytes=N- 时 Content-Range 形如 "bytes N-M/total"，
+                    // 校验首字节与我们的起点一致（末尾由服务端决定）
                     val cr = resp.header("Content-Range")
                     if (cr != null && unit.start > 0) {
-                        if (!GhostRange.matchRange(cr, unit.position, unit.end, null)) {
+                        if (!GhostRange.matchStart(cr, unit.position)) {
                             unit.failed = true
                             unit.done = true
                             throw IOException("Invalid download range: $cr")
@@ -409,23 +413,27 @@ class GhostDownloader(
     /** 探测文件信息。 */
     private data class Probe(val total: Long, val supportsRange: Boolean)
 
+    /**
+     * 探测文件信息（对齐 Ghost：只用 GET + Range: bytes=1-1，不发 HEAD）。
+     *
+     * HEAD 在很多源/CDN 上返回 405/501，导致探不到大小；
+     * GET 会跟随 302 跳到底，所以跳来跳去的源也能探到。
+     */
     private fun probe(url: String, reqHeaders: Map<String, String>): Probe? {
         return runCatching {
-            val req = okhttp3.Request.Builder().url(url).head()
+            val req = okhttp3.Request.Builder().url(url)
             reqHeaders.forEach { (k, v) -> req.header(k, v) }
+            req.header("Accept-Encoding", "identity")
+            req.header("Range", "bytes=1-1")
             client.newCall(req.build()).execute().use { resp ->
-                if (resp.code == 405 || resp.code == 501) {
-                    // HEAD 不支持 → GET Range 探测
-                    val g = okhttp3.Request.Builder().url(url)
-                    reqHeaders.forEach { (k, v) -> g.header(k, v) }
-                    g.header("Range", "bytes=0-0")
-                    client.newCall(g.build()).execute().use { r2 ->
-                        val total = GhostRange.parseTotal(r2.header("Content-Range")) ?: -1L
-                        Probe(if (total > 0) total else -1L, r2.code == 206)
-                    }
+                if (resp.code !in setOf(200, 206, 416)) return@use null
+                val cr = resp.header("Content-Range")
+                val total = GhostRange.parseTotal(cr) ?: -1L
+                if (resp.code == 206 && cr != null) {
+                    Probe(total, true)
                 } else {
-                    val len = resp.header("Content-Length")?.toLongOrNull() ?: -1L
-                    Probe(len, resp.code == 206 || resp.header("Accept-Ranges")?.contains("bytes") == true)
+                    val len = resp.header("Content-Length")?.trim()?.toLongOrNull() ?: -1L
+                    Probe(if (len > 1) len else total, false)
                 }
             }
         }.getOrNull()

@@ -38,6 +38,23 @@ object GhostRange {
         return true
     }
 
+    /**
+     * 校验 Content-Range 的起始字节是否等于我们请求的位置。
+     * 用于开放区间请求（bytes=N-），此时末尾由服务端决定，无法严格比对。
+     */
+    fun matchStart(contentRange: String?, start: Long): Boolean {
+        if (contentRange.isNullOrBlank()) return false
+        val slash = contentRange.indexOf('/')
+        if (slash <= 0) return false
+        val unit = contentRange.substring(0, slash).trim()
+        if (!unit.equals("bytes", ignoreCase = true)) return false
+        val span = contentRange.substring(slash + 1).substringBefore('/').trim()
+        val dash = span.indexOf('-')
+        if (dash <= 0) return false
+        val first = span.substring(0, dash).trim().toLongOrNull() ?: return false
+        return first == start
+    }
+
     /** 从 Content-Range 解析总长度，形如 "bytes 0-1/12345"。 */
     fun parseTotal(contentRange: String?): Long? {
         if (contentRange.isNullOrBlank()) return null

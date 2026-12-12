@@ -75,10 +75,15 @@ object GhostProbe {
     }
 
     /**
-     * 探测链接。
+     * 探测链接（严格对齐 Ghost-Downloader-3 的 http_pack/probe 实现）。
      *
-     * @param url 待探测链接
-     * @param headers 附加请求头（源站 header）
+     * Ghost 的关键做法（我们之前做错的地方）：
+     *  - **只用 GET，从不发 HEAD**：很多源/CDN 不支持 HEAD，HEAD 返回 405/501 就探不到大小
+     *  - **探测用 Range: bytes=1-1**（不是 0-0），这样即使服务端忽略 Range 也能从
+     *    Content-Length 拿到总长
+     *  - **GET 会跟随 302 跳到底**，所以跳来跳去的源也能探到大小（我们之前用 HEAD 探不到）
+     *  - 探测到 206 + content-range → 支持断点续传
+     *  - 服务端返回 200 且长度为 1/unknown → 再试 bytes=0-0 兜底
      */
     suspend fun probe(url: String, headers: Map<String, String> = emptyMap()): Result = withContext(Dispatchers.IO) {
         if (url.isBlank()) return@withContext Result(ok = false, error = "空链接")
@@ -101,65 +106,82 @@ object GhostProbe {
         val reqHeaders = effective.second.toMutableMap()
         effective.first?.let { reqHeaders["User-Agent"] = it }
 
-        // 3) HEAD
-        runCatching {
-            val req = okhttp3.Request.Builder().url(url).head()
-            reqHeaders.forEach { (k, v) -> req.header(k, v) }
-            client.newCall(req.build()).execute().use { resp ->
-                if (resp.isSuccessful) {
-                    val len = resp.header("Content-Length")?.toLongOrNull() ?: -1L
-                    val ranges = resp.header("Accept-Ranges")?.contains("bytes") == true ||
-                        resp.code == 206
-                    val name = resp.header("Content-Disposition")?.let { parseName(it) }
-                    if (len > 0) {
-                        return@withContext Result(
-                            ok = true,
-                            size = len,
-                            supportsRange = ranges,
-                            fileName = name ?: guessName(url),
-                            contentType = resp.header("Content-Type"),
-                            protocol = protocol,
-                        )
+        // 3) 探测请求（GET + Range: bytes=1-1，followRedirects 会跟完 302）
+        val first = requestProbe(url, reqHeaders, "bytes=1-1")
+        if (first == null) {
+            // 连第一次都失败 → 采样估算兜底
+            return@withContext estimateBySampling(url, reqHeaders, protocol)
+        }
+        var (status, respHeaders, finalUrl) = first
+
+        var size = GhostRange.parseTotal(respHeaders["content-range"]) ?: -1L
+        var supportsRange = (status == 206 && respHeaders.containsKey("content-range"))
+
+        if (!supportsRange) {
+            // 服务端忽略了 Range → 从 Content-Length 取总长
+            size = respHeaders["content-length"]?.trim()?.toLongOrNull() ?: -1L
+            if (status == 200 && (size <= 0 || size == 1L)) {
+                // 再试 bytes=0-0 兜底（Ghost 的回退逻辑）
+                val fb = requestProbe(url, reqHeaders, "bytes=0-0")
+                if (fb != null) {
+                    val (fbStatus, fbHeaders, _) = fb
+                    val fbSize = GhostRange.parseTotal(fbHeaders["content-range"]) ?: -1L
+                    if (fbStatus == 206 && fbHeaders.containsKey("content-range")) {
+                        size = fbSize
+                        supportsRange = true
+                    } else {
+                        if (size <= 0) {
+                            size = fbHeaders["content-length"]?.trim()?.toLongOrNull() ?: -1L
+                        }
                     }
                 }
             }
-        }.getOrNull()
+        }
+        if (size <= 0) size = -1L
 
-        // 4) GET Range: bytes=0-0 探测
-        runCatching {
+        val name = parseName(respHeaders["content-disposition"]) ?: guessName(finalUrl)
+        val result = Result(
+            ok = true,
+            size = size,
+            supportsRange = supportsRange,
+            fileName = name,
+            contentType = respHeaders["content-type"],
+            protocol = protocol,
+        )
+        // 仍探不到大小 → 采样估算（有些流式源不给 Content-Length）
+        if (result.size <= 0) {
+            val est = estimateBySampling(url, reqHeaders, protocol)
+            return@withContext est.copy(
+                fileName = result.fileName,
+                contentType = result.contentType,
+                supportsRange = result.supportsRange || est.supportsRange,
+            )
+        }
+        result
+    }
+
+    /**
+     * 探测请求：GET + Range。
+     *
+     * @return (状态码, 响应头map(小写键), 最终URL)；失败返回 null
+     */
+    private fun requestProbe(
+        url: String,
+        reqHeaders: Map<String, String>,
+        range: String,
+    ): Triple<Int, Map<String, String>, String>? {
+        return runCatching {
             val req = okhttp3.Request.Builder().url(url)
             reqHeaders.forEach { (k, v) -> req.header(k, v) }
-            req.header("Range", "bytes=0-0")
+            req.header("Accept-Encoding", "identity")
+            req.header("Range", range)
             client.newCall(req.build()).execute().use { resp ->
-                val cr = resp.header("Content-Range")
-                val total = GhostRange.parseTotal(cr)
-                if (resp.code == 206 && total != null && total > 0) {
-                    return@withContext Result(
-                        ok = true,
-                        size = total,
-                        supportsRange = true,
-                        fileName = parseName(resp.header("Content-Disposition")) ?: guessName(url),
-                        contentType = resp.header("Content-Type"),
-                        protocol = protocol,
-                    )
-                }
-                // 没有 Range 支持但有 Content-Length（服务端忽略 Range 直接给全文）
-                val len = resp.header("Content-Length")?.toLongOrNull() ?: -1L
-                if (len > 0) {
-                    return@withContext Result(
-                        ok = true,
-                        size = len,
-                        supportsRange = false,
-                        fileName = parseName(resp.header("Content-Disposition")) ?: guessName(url),
-                        contentType = resp.header("Content-Type"),
-                        protocol = protocol,
-                    )
-                }
+                if (resp.code !in setOf(200, 206, 416)) return@use null
+                val map = HashMap<String, String>()
+                resp.headers.forEach { k, v -> map[k.lowercase()] = v }
+                Triple(resp.code, map, resp.request.url.toString())
             }
         }.getOrNull()
-
-        // 5) 兜底：读首块估算（服务端连 Content-Length 都不给）
-        estimateBySampling(url, reqHeaders, protocol)
     }
 
     /** 读首块估算大小。 */
