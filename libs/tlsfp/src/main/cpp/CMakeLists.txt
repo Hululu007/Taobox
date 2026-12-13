@@ -20,6 +20,10 @@ project(tlsfp C CXX)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 17)
 
+# Android STL：c++_shared（AGP 9 的 CmakeOptions.arguments 已废弃，参数在 CMakeLists 内部设置）
+set(ANDROID_STL c++_shared)
+set(CMAKE_ANDROID_STL c++_shared)
+
 add_library(tlsfp SHARED tlsfp_jni.c)
 
 target_compile_options(tlsfp PRIVATE -O2 -fvisibility=hidden -Wall)

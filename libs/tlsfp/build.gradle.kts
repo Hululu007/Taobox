@@ -32,20 +32,9 @@ android {
                 version = "3.22.1"
             }
         }
-        buildFeatures {
-            prefab = true
-        }
-    }
-
-    if (hasPrebuilt) {
-        externalNativeBuild {
-            cmake {
-                arguments += listOf("-DANDROID_STL=c++_shared")
-            }
-        }
     }
 }
 
 dependencies {
-    implementation(libs.androidx.core.ktx)
+    // 只用 android.util.Log，无需额外依赖
 }
