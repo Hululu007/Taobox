@@ -204,12 +204,17 @@ object GhostProbe {
     /**
      * 用 TLS 指纹通道探测（curl-impersonate）。
      * 指纹不可用或失败时返回 null，调用方回退 OkHttp。
+     *
+     * 指纹通道默认关闭：自编译的 curl/BoringSSL 与部分 CDN 握手不兼容
+     * （实测 SSLHandshakeException: connection closed），会把本来能下的源搞坏。
+     * 它是增强项，需要时在设置里显式开启。
      */
     private fun requestViaFingerprint(
         url: String,
         reqHeaders: Map<String, String>,
         range: String,
     ): Triple<Int, Map<String, String>, String>? {
+        if (!com.github.avbox.osc.download.kernel.GhostConfig.fingerprintEnabled) return null
         if (!com.github.avbox.osc.tlsfp.TlsFingerprint.isAvailable()) return null
         return runCatching {
             val r = com.github.avbox.osc.tlsfp.TlsFingerprint.get(

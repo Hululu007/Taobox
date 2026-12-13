@@ -87,7 +87,17 @@ object BrowserFingerprint {
     }
 
     /**
-     * 把浏览器指纹头合并进请求头（已存在的用户自定义头优先，不覆盖）。
+     * 把浏览器指纹头合并进请求头。
+     *
+     * 优先级（高→低）：
+     *  1. 源站自带 header（含源站指定的 UA）—— 最高，源站说了算
+     *  2. 身份预设里用户为该站配的 UA / Referer
+     *  3. Chrome 指纹底子
+     *
+     * 关键：源站指定了 UA（如 Chrome 97 WebView）时，绝不能再叠 Chrome 99 的
+     * sec-ch-ua —— 两者矛盾会被 CDN 判定为异常，直接断 TLS 握手
+     * （实测 SSLHandshakeException: connection closed）。
+     * 所以只要源站给了 UA，就完全不加 sec-ch-ua 系列头。
      */
     fun applyTo(
         base: Map<String, String>,
@@ -95,18 +105,36 @@ object BrowserFingerprint {
         identity: GhostIdentity.Preset? = null,
     ): Map<String, String> {
         val out = LinkedHashMap<String, String>()
-        // 1) 浏览器指纹底子
-        out.putAll(downloadChromeHeaders(mobile))
-        // 2) 身份预设覆盖（用户为该站配的 UA/Referer 优先）
-        identity?.let { p ->
-            p.ua?.let { out["User-Agent"] = it }
-            out.putAll(p.headers)
-        }
-        // 3) 源站自己的头最后覆盖（源站要的 Content-Type 等不能被改）
+        // 1) 源站头（优先，且保留其 UA）
         base.forEach { (k, v) ->
             // Accept-Encoding 由 OkHttp 自己处理（自动 gzip），别手写 br（我们不解 br）
             if (k.equals("Accept-Encoding", ignoreCase = true)) return@forEach
             out[k] = v
+        }
+        val sourceUa = base.keys.firstOrNull { it.equals("User-Agent", ignoreCase = true) }
+
+        // 2) 身份预设（用户为该站配的）
+        //    源站已给 UA 时，预设的 UA 不能覆盖它 —— 源站指定 Chrome 97 WebView，
+        //    被换成 Chrome 99 就与 sec-ch-ua 矛盾，CDN 判定异常直接断 TLS 握手。
+        identity?.let { p ->
+            if (sourceUa == null) p.ua?.let { out["User-Agent"] = it }
+            p.headers.forEach { (k, v) ->
+                // 源站自己给的 Referer/Origin 优先
+                if (out.keys.any { it.equals(k, ignoreCase = true) }) return@forEach
+                out[k] = v
+            }
+        }
+
+        // 3) Chrome 指纹底子（只在没有任何 UA 时补齐）
+        if (sourceUa == null && identity?.ua == null) {
+            out.putAll(downloadChromeHeaders(mobile))
+        } else {
+            // 有 UA 但缺 Sec-Fetch-* 时补（这些不与 UA 冲突，是行为头）
+            if (out.keys.none { it.equals("Sec-Fetch-Mode", ignoreCase = true) }) {
+                out["Sec-Fetch-Site"] = "same-origin"
+                out["Sec-Fetch-Mode"] = "cors"
+                out["Sec-Fetch-Dest"] = "empty"
+            }
         }
         return out
     }

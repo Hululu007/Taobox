@@ -12,6 +12,7 @@ import com.github.avbox.osc.util.KV
 object GhostConfig {
 
     private const val KEY_ENABLED = "ghost_kernel_enabled"
+    private const val KEY_FINGERPRINT = "ghost_fingerprint_enabled"
     private const val KEY_WORKERS = "ghost_kernel_workers"
     private const val KEY_IDENTITY = "ghost_identity_presets"
 
@@ -19,6 +20,15 @@ object GhostConfig {
     var enabled: Boolean
         get() = KV.get(KEY_ENABLED, false)
         set(v) { KV.put(KEY_ENABLED, v) }
+
+    /**
+     * 是否启用 TLS 指纹通道（curl-impersonate）。
+     * 默认关闭：自编译的 BoringSSL 与部分 CDN 握手不兼容，
+     * 会把本来能下的源搞坏（SSLHandshakeException: connection closed）。
+     */
+    var fingerprintEnabled: Boolean
+        get() = KV.get(KEY_FINGERPRINT, false)
+        set(v) { KV.put(KEY_FINGERPRINT, v) }
 
     /** 初始并发分片数。 */
     var workers: Int

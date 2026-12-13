@@ -128,7 +128,9 @@ object HttpFetch {
     }
 
     fun text(url: String, headers: Map<String, String> = emptyMap()): String {
-        return String(bytes(url, headers), Charsets.UTF_8)
+        // 走 hlsClient（IPv4 优先 + 45s 超时）：清单解析也属于下载链路，
+        // 用原始 client 会命中 DoH 解析出的不可达节点 → SSLHandshakeException
+        return String(bytesWith(hlsClient, url, headers), Charsets.UTF_8)
     }
 
     /**

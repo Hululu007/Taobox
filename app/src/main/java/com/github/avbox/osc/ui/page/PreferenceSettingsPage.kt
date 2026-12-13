@@ -550,6 +550,27 @@ fun PreferenceSettingsScreen(onNavigateBack: () -> Unit) {
                                 com.github.avbox.osc.download.kernel.GhostConfig.workers = ghostWorkers.roundToInt()
                             },                        )
                         Spacer(Modifier.height(4.dp))
+                        // TLS 指纹通道（curl-impersonate）：默认关闭。
+                        // 自编译的 BoringSSL 与部分 CDN 握手不兼容，会把本来能下的源搞坏，
+                        // 所以作为可选项，需要时手动开。
+                        var fpOn by remember {
+                            mutableStateOf(com.github.avbox.osc.download.kernel.GhostConfig.fingerprintEnabled)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("TLS 浏览器指纹", style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    "Chrome 握手特征，绕过 CDN 指纹限速（部分源不兼容）",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(checked = fpOn, onCheckedChange = {
+                                fpOn = it
+                                com.github.avbox.osc.download.kernel.GhostConfig.fingerprintEnabled = it
+                            })
+                        }
+                        Spacer(Modifier.height(4.dp))
                         // 身份预设：按 host 配 UA / Referer（不同源要求不同，这是"有的能下有的不能"的关键）
                         var showIdentity by remember { mutableStateOf(false) }
                         var identityCount by remember {

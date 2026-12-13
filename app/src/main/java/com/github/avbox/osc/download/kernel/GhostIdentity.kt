@@ -125,7 +125,7 @@ object GhostIdentity {
                 "*.xgplay17.com", "*.xgplay13.com", "*.xgplay18.com",
                 "*.dibgrt.com", "*.dibgrt1.com",
             ),
-            ua = "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
+            ua = null,
             headers = mapOf(
                 "Referer" to "https://svip.xgplay17.com/",
                 "Origin" to "https://svip.xgplay17.com",
@@ -138,7 +138,7 @@ object GhostIdentity {
                 "*.ixigua.com", "*.pstatp.com", "*.snssdk.com",
                 "*.mcdn.bzqitb.com", "*.alicdn.com",
             ),
-            ua = "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
+            ua = null,
             headers = mapOf(
                 "Referer" to "https://www.douyin.com/",
             ),
@@ -149,7 +149,7 @@ object GhostIdentity {
                 "*.bilivideo.com", "*.hdslb.com", "*.bilivideo.cn",
                 "*.bilivideo.com", "*.biliapi.net",
             ),
-            ua = "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
+            ua = null,
             headers = mapOf(
                 "Referer" to "https://www.bilibili.com/",
                 "Origin" to "https://www.bilibili.com",
@@ -161,7 +161,7 @@ object GhostIdentity {
                 "*.youku.com", "*.tudou.com", "*.iqiyi.com", "*.qiyipic.com",
                 "*.mgtv.com", "*.qq.com", "*.gtimg.com",
             ),
-            ua = "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
+            ua = null,
             headers = emptyMap(),
         ),
         // 百度网盘：Ghost 内置的那条（UA 伪造成客户端标识）
