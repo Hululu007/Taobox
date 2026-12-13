@@ -118,40 +118,8 @@ echo "==> building nghttp2"
   # 确保头文件在（curl configure 需要 pkg-config 找 nghttp2）
   ls "$WORK/nghttp2-installed/lib/pkgconfig/" 2>/dev/null || true )
 
-# ---------------------------------------------------------------- brotli
-BROTLI_VERSION="1.0.9"
-echo "==> fetching brotli $BROTLI_VERSION"
-curl -sL "https://github.com/google/brotli/archive/refs/tags/v${BROTLI_VERSION}.tar.gz" -o "$WORK/brotli.tar.gz"
-tar xzf "$WORK/brotli.tar.gz" -C "$WORK"
-mkdir -p "$WORK/brotli-${BROTLI_VERSION}/build"
-echo "==> building brotli"
-( cd "$WORK/brotli-${BROTLI_VERSION}/build"
-  cmake -G Ninja \
-    -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
-    -DANDROID_ABI="$ABI" \
-    -DANDROID_PLATFORM="android-$MIN_API" \
-    -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_POSITION_INDEPENDENT_CODE=on \
-    -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
-    -DCMAKE_INSTALL_PREFIX="$WORK/brotli-${BROTLI_VERSION}/build/installed" \
-    -DCMAKE_C_FLAGS="$CFLAGS" \
-    -DCMAKE_ANDROID_ARCH_ABI="$ABI" \
-    .. 2>&1 | tail -30
-  test -f build.ninja || { echo "!! brotli cmake failed"; exit 1; }
-  ninja -j"$(nproc)" 2>&1 | tail -20
-  # 只装静态库（共享库装到 /usr/local/lib 会权限拒绝，Android 只要 .a）
-  DESTDIR="$WORK/brotli-dest" ninja install 2>&1 | tail -5 || true
-  # 无论 install 成没成，静态库和头文件都在 build 里，直接用
-  mkdir -p "$WORK/brotli-${BROTLI_VERSION}/build/installed/lib" \
-           "$WORK/brotli-${BROTLI_VERSION}/build/installed/include"
-  cp -f "$WORK/brotli-${BROTLI_VERSION}/build/lib/"libbrotli*.a \
-        "$WORK/brotli-${BROTLI_VERSION}/build/installed/lib/" 2>/dev/null || true
-  cp -f "$WORK/brotli-${BROTLI_VERSION}/include/brotli/"*.h \
-        "$WORK/brotli-${BROTLI_VERSION}/build/installed/include/" 2>/dev/null || true
-  mkdir -p "$WORK/brotli-${BROTLI_VERSION}/build/installed/include/brotli"
-  cp -f "$WORK/brotli-${BROTLI_VERSION}/include/brotli/"*.h \
-        "$WORK/brotli-${BROTLI_VERSION}/build/installed/include/brotli/" 2>/dev/null || true
-  ls "$WORK/brotli-${BROTLI_VERSION}/build/installed/lib/" )
+# brotli 不再编译：curl-impersonate 的 brotli 只用于 Accept-Encoding: br，
+# 我们不解 br（OkHttp 自动 gzip），去掉可省一大步构建且不影响 TLS 指纹。
 
 # ---------------------------------------------------------------- curl
 CURL_VERSION="curl-8.1.1"
@@ -173,22 +141,19 @@ echo "==> building curl"
   autoreconf -fi 2>&1 | tail -10 || true
   # NDK r23+ 没有 gcc，autoconf 必须显式给 clang（CC/CXX 已在上面导出）
   # brotli: curl 用 pkg-config 找，Android 上没有 .pc 文件 → 直接给库目录
-  BROTLI_LIB="$WORK/brotli-${BROTLI_VERSION}/build/installed/lib"
-  BROTLI_INC="$WORK/brotli-${BROTLI_VERSION}/build/installed/include"
   ./configure --host="$TRIPLE" \
     --prefix="$WORK/curl-installed" \
     --enable-static --disable-shared \
     --enable-websockets \
     --with-nghttp2="$WORK/nghttp2-installed" \
-    --with-brotli="$WORK/brotli-${BROTLI_VERSION}/build/installed" \
+    --without-brotli \
     --with-openssl="$WORK/boringssl/build" \
     --without-libpsl --without-libidn2 --without-zlib \
     --without-libssh2 \
     --disable-ldap --disable-ldaps \
     --disable-manual \
-    LIBS="-L$BROTLI_LIB -lbrotlienc -lbrotlidec -lbrotlicommon -pthread" \
-    CPPFLAGS="-I$BROTLI_INC -I$BROTLI_INC/brotli -I$WORK/boringssl/build/include" \
-    LDFLAGS="-L$BROTLI_LIB $LDFLAGS" \
+    LIBS="-pthread" \
+    CPPFLAGS="-I$WORK/boringssl/build/include" \
     CFLAGS="$CFLAGS -I$WORK/boringssl/build" \
     2>&1 | tail -50
   test -f Makefile || { echo "!! curl configure failed"; exit 1; }
@@ -199,9 +164,6 @@ echo "==> building curl"
 echo "==> collecting static libs"
 cp "$WORK/curl-installed/lib/libcurl.a" "$WORK/libcurl-impersonate.a"
 cp "$WORK/nghttp2-installed/lib/libnghttp2.a" "$WORK/" 2>/dev/null || true
-cp "$WORK/brotli-${BROTLI_VERSION}/build/installed/lib/libbrotlidec.a" "$WORK/" 2>/dev/null || true
-cp "$WORK/brotli-${BROTLI_VERSION}/build/installed/lib/libbrotlicommon.a" "$WORK/" 2>/dev/null || true
-cp "$WORK/brotli-${BROTLI_VERSION}/build/installed/lib/libbrotlienc.a" "$WORK/" 2>/dev/null || true
 cp "$WORK/boringssl/build/ssl/libssl.a" "$WORK/" 2>/dev/null || true
 cp "$WORK/boringssl/build/crypto/libcrypto.a" "$WORK/" 2>/dev/null || true
 
@@ -209,8 +171,7 @@ cp "$WORK/boringssl/build/crypto/libcrypto.a" "$WORK/" 2>/dev/null || true
 if command -v llvm-ar >/dev/null 2>&1 || [ -x "$AR" ]; then
   rm -f "$WORK/libcombined.a"
   "$AR" rcs "$WORK/libcombined.a" "$WORK/libcurl-impersonate.a" \
-    "$WORK/libnghttp2.a" "$WORK/libbrotlidec.a" "$WORK/libbrotlicommon.a" \
-    "$WORK/libbrotlienc.a" "$WORK/libssl.a" "$WORK/libcrypto.a" 2>/dev/null || \
+    "$WORK/libnghttp2.a"     "$WORK/libssl.a" "$WORK/libcrypto.a" 2>/dev/null || \
   cp "$WORK/libcurl-impersonate.a" "$WORK/libcombined.a"
 fi
 
