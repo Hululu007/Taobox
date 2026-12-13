@@ -299,18 +299,23 @@ object OfflineStore {
         return key
     }
 
-    /** 把本地代理地址还原成它包裹的原始 URL。 */
+    /** 把本地代理地址还原成它包裹的原始 URL。
+     *  但 m3u8 清单不能拆：拆了会直接打源站 CDN（实测 xgplay17 的 TLS 被断 connection closed，
+     *  而走代理时源站能正确 302 到可用节点），清单本身必须留在代理通道里。 */
     private fun unwrapProxyUrl(url: String): String {
         if (!url.contains("127.0.0.1") && !url.contains("localhost")) return url
         if (!url.contains("/proxy?")) return url
-        return runCatching {
+        // m3u8 清单：保持代理地址
+        val inner = runCatching {
             val query = url.substringAfter("/proxy?", "")
-            val inner = query.split("&")
+            val raw = query.split("&")
                 .firstOrNull { it.startsWith("url=") }
                 ?.substringAfter("url=")
                 ?: return url
-            java.net.URLDecoder.decode(inner, "UTF-8")
+            java.net.URLDecoder.decode(raw, "UTF-8")
         }.getOrDefault(url)
+        if (inner.contains(".m3u8")) return url
+        return inner
     }
 
     private fun guessFileName(key: String, url: String): String {
