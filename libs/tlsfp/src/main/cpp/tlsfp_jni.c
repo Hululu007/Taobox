@@ -186,11 +186,11 @@ Java_com_github_avbox_osc_tlsfp_TlsFingerprint_nativeInit(JNIEnv *env, jclass cl
     if (g_initialized) return JNI_TRUE;
     g_cb.vm = NULL;
     (*env)->GetJavaVM(&g_cb.vm);
-    g_cb.clazz = (*env)->GetObjectClass(env, callback);
-    g_cb.obj = (*env)->NewGlobalRef(env, callback);
-    g_cb.onData = (*env)->GetMethodID(env, g_cb.clazz, "onData", "([B)V");
-    g_cb.onError = (*env)->GetMethodID(env, g_cb.clazz, "onError", "(Ljava/lang/String;)V");
-    g_cb.onHeader = (*env)->GetMethodID(env, g_cb.clazz, "onHeader", "(Ljava/lang/String;Ljava/lang/String;)V");
+    g_cb.clazz = (*env)->GetObjectClass(callback);
+    g_cb.obj = (*env)->NewGlobalRef(callback);
+    g_cb.onData = (*env)->GetMethodID(g_cb.clazz, "onData", "([B)V");
+    g_cb.onError = (*env)->GetMethodID(g_cb.clazz, "onError", "(Ljava/lang/String;)V");
+    g_cb.onHeader = (*env)->GetMethodID(g_cb.clazz, "onHeader", "(Ljava/lang/String;Ljava/lang/String;)V");
     if (!g_cb.onData || !g_cb.onError) {
         jni_on_error("callback method not found");
         return JNI_FALSE;
