@@ -225,6 +225,7 @@ class HlsDownloader(
         // 新一轮下载重置坏 host 熔断（换源/重试后要重新试这些节点）
         badHosts.clear()
         badHostCount.clear()
+        badHostUntil.clear()
         target.parentFile?.mkdirs()
         // 并发分片共享：AES-128 key 缓存必须线程安全（getOrPut 在 HashMap 上非原子）
         val keyCache = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
@@ -407,13 +408,21 @@ class HlsDownloader(
     /** 取单个分片（含 AES-128 解密）。重试 5 次、退避 0.5s/1s/2s/4s 递增，尽量把暂时性失败救回来。 */
     private fun fetchSegmentBytes(seg: HlsSegment, keyCache: MutableMap<String, ByteArray>): Result {
         var lastErr: Throwable? = null
+        val targets = listOfNotNull(seg.url, seg.altUrl)
+        val targetHosts = targets.mapNotNull { runCatching { java.net.URL(it).host }.getOrNull() }.distinct()
         repeat(5) { attempt ->
             if (attempt > 0) Thread.sleep(500L shl (attempt - 1))
             // 主地址失败时用备用地址（跳转前base解析的）再试一次
-            for (target in listOfNotNull(seg.url, seg.altUrl)) {
+            for (target in targets) {
+                val host = runCatching { java.net.URL(target).host }.getOrNull()
                 // 坏 host 熔断：某些 CDN 节点 TLS 握手被断（connection closed），
-                // 每次重试要等 connect 超时（实测 6.7s），连续失败 3 次就整个下载都不再碰它
-                if (target in badHosts) continue
+                // 每次重试要等 connect 超时（实测 6.7s），连续失败 3 次就先不碰它。
+                // 但只在还有别的 host 可试时才真跳过——唯一 host 被熔断等于整单卡死；
+                // 熔断也有 60s 有效期，到点自动放行重试。
+                val disabled = host != null &&
+                    host in badHosts &&
+                    (badHostUntil[host] ?: 0L) > System.currentTimeMillis()
+                if (disabled && targetHosts.size > 1) continue
                 runCatching {
                     var data = HttpFetch.bytesHls(target, headers)
                     val key = seg.keyLine
@@ -429,20 +438,21 @@ class HlsDownloader(
                             }
                         }
                     }
+                    // 成功一次就清零该 host 的失败计数，避免偶发失败累计到阈值被永久熔断
+                    if (host != null) badHostCount[host] = 0
                     return Result(data)
                 }.onFailure { err ->
                     lastErr = err
                     val msg = err.message ?: ""
-                    // TLS 握手被断 / 连接超时 → 该 host 不可用，累计到阈值就熔断
-                    if (msg.contains("connection closed") || msg.contains("timeout") ||
-                        msg.contains("handshake") || msg.contains("Connection reset")
-                    ) {
-                        val host = runCatching { java.net.URL(target).host }.getOrNull()
+                    // 只有 TLS 层被断才熔断；timeout 是暂时性抖动（CDN 限流/网络抖动），继续重试即可
+                    if (msg.contains("connection closed") || msg.contains("handshake") || msg.contains("Connection reset")) {
                         if (host != null) {
-                            badHostCount[host] = (badHostCount[host] ?: 0) + 1
-                            if ((badHostCount[host] ?: 0) >= 3) {
+                            val n = (badHostCount[host] ?: 0) + 1
+                            badHostCount[host] = n
+                            if (n >= 3) {
                                 badHosts += host
-                                AppLog.i("hls bad host disabled $host after ${badHostCount[host]} fails")
+                                badHostUntil[host] = System.currentTimeMillis() + 60_000L
+                                AppLog.i("hls bad host disabled $host for 60s after $n fails")
                             }
                         }
                     }
@@ -496,6 +506,8 @@ class HlsDownloader(
         // 每次重试要等 connect 超时（实测 6.7s），连续失败 3 次就整个下载都不再碰它
         private val badHosts = java.util.Collections.synchronizedSet(mutableSetOf<String>())
         private val badHostCount = java.util.concurrent.ConcurrentHashMap<String, Int>()
+        // 熔断有效期：到点自动放行重试，避免唯一 host 被永久禁用导致整单卡死
+        private val badHostUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
         private const val MAX_VARIANT_DEPTH = 3
         fun fingerprint(text: String): String {
             val md = MessageDigest.getInstance("MD5")
