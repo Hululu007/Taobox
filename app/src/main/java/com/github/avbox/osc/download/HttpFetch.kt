@@ -84,6 +84,29 @@ object HttpFetch {
         return bytesWith(hlsClient, url, headers)
     }
 
+    /**
+     * HLS 分片按 Range 取一段（慢分片拆两半并发用）。
+     *
+     * 服务端不支持 Range 时（返回 200 全量）直接返回空数组，调用方退回整片下载。
+     */
+    fun bytesHlsRange(
+        url: String,
+        range: String,
+        headers: Map<String, String> = emptyMap(),
+    ): ByteArray {
+        return runCatching {
+            val req = okhttp3.Request.Builder().url(url)
+            headers.forEach { (k, v) -> req.header(k, v) }
+            req.header("Range", range)
+            req.header("Accept-Encoding", "identity")
+            hlsClient.newCall(req.build()).execute().use { resp ->
+                // 206 = 真的按 Range 返回了；200 = 服务端忽略了 Range（给全量），不能用
+                if (resp.code != 206) return@use ByteArray(0)
+                resp.body?.bytes() ?: ByteArray(0)
+            }
+        }.getOrElse { ByteArray(0) }
+    }
+
     private fun bytesWith(c: OkHttpClient, url: String, headers: Map<String, String>): ByteArray {
         val t0 = System.currentTimeMillis()
         c.newCall(request(url, headers)).execute().use { resp ->

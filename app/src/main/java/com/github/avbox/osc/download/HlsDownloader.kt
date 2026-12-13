@@ -87,6 +87,11 @@ class HlsDownloader(
         // fMP4 的 init 段（#EXT-X-MAP）：fMP4 必须先有 init 段，否则合并出的文件解不出来
         var initUri: String? = null
         var initAltUri: String? = null
+        // 当前所在的 EXT-X-MEDIA 分组类型（VIDEO/AUDIO/SUBTITLES/CLOSED-CAPTIONS）
+        // 国产源常把弹幕图片轨也塞进 m3u8（.png/.jpg 分片），
+        // 只下视频轨，否则弹幕图片会被当视频分片下载（既慢又下不出正确文件）
+        var currentGroupType: String? = null
+        var skipGroup = false
         var idx = 0
         lines.forEach { line ->
             when {
@@ -101,8 +106,31 @@ class HlsDownloader(
                         initAltUri = absolute(altBase, uri).takeIf { it != initUri && !uri.startsWith("http") }
                     }
                 }
+                line.startsWith("#EXT-X-MEDIA") -> {
+                    // 形如 #EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="...",NAME="..."
+                    val type = Regex("TYPE=([A-Za-z-]+)").find(line)?.groupValues?.get(1)?.uppercase()
+                    currentGroupType = type
+                    // 非视频轨 → 整个分组跳过
+                    skipGroup = type != null && type != "VIDEO"
+                }
                 line.startsWith("#") -> Unit
                 else -> {
+                    // 分组明确是非视频轨 → 跳过
+                    if (skipGroup) {
+                        pendingKey = null
+                        pendingDuration = 0.0
+                        return@forEach
+                    }
+                    // 明显是图片/字幕的扩展名 → 跳过（弹幕图片轨）
+                    val lowPath = line.substringBefore('?').lowercase()
+                    if (lowPath.endsWith(".png") || lowPath.endsWith(".jpg") || lowPath.endsWith(".jpeg") ||
+                        lowPath.endsWith(".webp") || lowPath.endsWith(".gif") ||
+                        lowPath.endsWith(".vtt") || lowPath.endsWith(".srt") || lowPath.endsWith(".m4s")
+                    ) {
+                        pendingKey = null
+                        pendingDuration = 0.0
+                        return@forEach
+                    }
                     val primary = absolute(base, line)
                     // 备用：用跳转前base解析，404时回退（覆盖"只对m3u8跳转、分片仍在原host"的源）
                     val alt = absolute(altBase, line).takeIf { it != primary && !line.startsWith("http") }
@@ -148,16 +176,28 @@ class HlsDownloader(
     /** 探测整个视频的总大小：优先分片实测，失败用真实时长×码率估算。 */
     fun probeVideoTotalBytes(playlist: HlsPlaylist): Long {
         // 1) 分片采样（HEAD 被拒时用 GET Range 兜底）
+        //    原来串行探测 5 个分片，每个 connect 1~2 秒 → 开始下载前白等 5 秒。
+        //    改成并发探测：5 个一起发，总耗时 = 最慢那个（1~2 秒）。
         val samples = playlist.segments.take(5)
-        var sum = 0L
-        var counted = 0
-        for (seg in samples) {
-            val len = segmentLength(seg)
-            if (len > 0) { sum += len; counted++ }
-        }
-        if (counted > 0) {
-            val avg = sum / counted
-            return avg * playlist.segments.size
+        if (samples.isNotEmpty()) {
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(samples.size)
+            try {
+                val futures = samples.map { seg ->
+                    pool.submit<Long> { runCatching { segmentLength(seg) }.getOrDefault(-1L) }
+                }
+                var sum = 0L
+                var counted = 0
+                futures.forEach { f ->
+                    val len = runCatching { f.get() }.getOrDefault(-1L)
+                    if (len > 0) { sum += len; counted++ }
+                }
+                if (counted > 0) {
+                    val avg = sum / counted
+                    return avg * playlist.segments.size
+                }
+            } finally {
+                pool.shutdownNow()
+            }
         }
         // 2) 真实总时长 × 码率估算
         val totalDurationSec = playlist.totalDurationSec
@@ -288,11 +328,29 @@ class HlsDownloader(
                 // 补满并发窗口
                 while (submitted < segments.size && pending.size < window) {
                     val seg = segments[submitted]
-                    val future = completion.submit { fetchSegmentBytes(seg, keyCache) }
+                    // 慢分片用 Range 拆两半并发（Ghost 的动态拆分思路，HLS 变通）：
+                    // 一个被限速的分片就此变两个连接，慢源带宽利用率立刻上去。
+                    // 拆分失败（不支持 Range/太小）自动退回整片下载。
+                    val future = completion.submit {
+                        val t0 = System.currentTimeMillis()
+                        val fast = fetchSegmentBytes(seg, keyCache)
+                        val elapsed = System.currentTimeMillis() - t0
+                        // 慢分片（超过 3 秒）→ 试拆分重下一次
+                        if (elapsed > SLOW_SEGMENT_MS) {
+                            val split = fetchSegmentSplit(seg, keyCache)
+                            if (split != null) {
+                                com.github.avbox.osc.util.DiagLog.i(
+                                    "CACHE",
+                                    "hls slow seg ${seg.index} ${elapsed}ms -> split ok ${split.data.size}B",
+                                )
+                                return@submit split
+                            }
+                        }
+                        fast
+                    }
                     pending[submitted] = future
                     submitted++
-                }
-                // 只等下一个该写的分片（按序），其余在后台并发取。
+                }                // 只等下一个该写的分片（按序），其余在后台并发取。
                 // 单片 5 次重试仍失败（或超时）时跳过该片继续，避免个别坏片拖死整单（实测 0B/1.5M 卡死）。
                 com.github.avbox.osc.util.DiagLog.i("CACHE", "hls waiting idx=$nextWrite submitted=$submitted window=$window")
                 val result = try {
@@ -354,6 +412,44 @@ class HlsDownloader(
     }
 
     private class Result(val data: ByteArray)
+
+    /**
+     * 用 Range 把一个慢分片拆成两半并发下（Ghost 对直链的做法，HLS 需要变通）。
+     *
+     * 原理：CDN 支持 Range 时，bytes=0-mid 和 bytes=mid-end 可以并发拉同一分片的两半，
+     * 一个被限速的分片就此变两个连接，慢源的带宽利用率立刻上去。
+     *
+     * @return 成功返回合并后的字节；不支持 Range 或失败返回 null（调用方退回整片下载）
+     */
+    private fun fetchSegmentSplit(
+        seg: HlsSegment,
+        keyCache: MutableMap<String, ByteArray>,
+    ): Result? {
+        // AES-128 分片不能拆（密文整体解密），这种情况直接放弃
+        if (seg.keyLine?.contains("AES-128", ignoreCase = true) == true) return null
+        val target = seg.url
+        val total = HttpFetch.contentLength(target, headers)
+        // 半片至少 256KB，太小的分片拆了没意义
+        if (total < 512L * 1024) return null
+        val mid = total / 2
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+        return try {
+            val f1 = pool.submit<ByteArray> { HttpFetch.bytesHlsRange(target, "bytes=0-${mid - 1}", headers) }
+            val f2 = pool.submit<ByteArray> { HttpFetch.bytesHlsRange(target, "bytes=$mid-${total - 1}", headers) }
+            val a = f1.get()
+            val b = f2.get()
+            // 服务端忽略 Range → 返回空 → 退回整片下载
+            if (a.isEmpty() || b.isEmpty()) return null
+            val merged = a + b
+            if (merged.size != total.toInt()) return null
+            Result(merged)
+        } catch (t: Throwable) {
+            AppLog.i("Hls", t)
+            null
+        } finally {
+            pool.shutdownNow()
+        }
+    }
 
     /** 取单个分片（含 AES-128 解密）。重试 5 次、退避 0.5s/1s/2s/4s 递增，尽量把暂时性失败救回来。 */
     private fun fetchSegmentBytes(seg: HlsSegment, keyCache: MutableMap<String, ByteArray>): Result {
@@ -427,6 +523,8 @@ class HlsDownloader(
 
     companion object {
         private const val MAX_VARIANT_DEPTH = 3
+        /** 分片下载超过这个毫秒数算"慢分片"，触发 Range 拆分（毫秒）。 */
+        private const val SLOW_SEGMENT_MS = 3_000L
         fun fingerprint(text: String): String {
             val md = MessageDigest.getInstance("MD5")
             return md.digest(text.toByteArray()).joinToString("") { "%02x".format(it) }

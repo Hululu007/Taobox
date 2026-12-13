@@ -92,17 +92,17 @@ object GhostProbe {
         if (url.isBlank()) return@withContext Result(ok = false, error = "空链接")
         val protocol = detectProtocol(url)
 
-        // 1) 非 HTTP 协议 → Python 内核
-        if (protocol != "http" && protocol != "https") {
-            return@withContext probeViaPython(url, protocol)
-        }
-
-        // 2) HLS / DASH → 清单解析
+        // 1) HLS / DASH → 清单解析（必须排在非HTTP分支之前，
+        //    否则 hls/dash 会被当成磁力/FTP 丢给 Python 内核）
         if (protocol == "hls") {
             return@withContext probeHls(url, headers)
         }
         if (protocol == "dash") {
             return@withContext probeDash(url, headers)
+        }
+        // 2) 其余非 HTTP 协议（磁力/FTP/ed2k）→ Python 内核
+        if (protocol != "http" && protocol != "https") {
+            return@withContext probeViaPython(url, protocol)
         }
 
         val host = hostOf(url)
@@ -305,7 +305,8 @@ object GhostProbe {
 
     /** 非 HTTP 协议探测（Python 内核）。 */
     private fun probeViaPython(url: String, protocol: String): Result {
-        if (!GhostPython.available()) {
+        // Python 运行时按需初始化（原本只在爬虫场景初始化，下载用不到就没起过）
+        if (!GhostPython.ensureAvailable()) {
             return Result(ok = false, error = "Python 内核不可用", protocol = protocol)
         }
         val json = GhostPython.probe(url)
@@ -399,7 +400,8 @@ object GhostProbe {
             u.startsWith("ftp://") -> "ftp"
             u.contains("urn:ed2k") -> "ed2k"
             u.contains(".mpd") -> "dash"
-            u.contains(".m3u8") -> "hls"
+            // m3u8 可能带查询参数（?token=xxx），也可能在路径里
+            u.contains("m3u8") -> "hls"
             u.startsWith("http://") || u.startsWith("https://") -> "http"
             else -> "http"
         }

@@ -15,6 +15,10 @@ object GhostPython {
     /** Python 模块是否可用。 */
     fun available(): Boolean = com.undcover.freedom.pyramid.GhostPyBridge.available()
 
+    /** 确保 Python 就绪（按需启动运行时）。 */
+    fun ensureAvailable(context: android.content.Context? = null): Boolean =
+        com.undcover.freedom.pyramid.GhostPyBridge.ensureAvailable(context)
+
     /** 探测资源，返回 JSON 字符串。 */
     fun probe(url: String): String = com.undcover.freedom.pyramid.GhostPyBridge.probe(url)
 
