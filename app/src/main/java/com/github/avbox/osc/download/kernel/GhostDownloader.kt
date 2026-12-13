@@ -44,11 +44,17 @@ class GhostDownloader(
         private const val BUFFER = 64 * 1024
     }
 
+    /** 分片临时文件目录（挂在目标文件同级，便于清理）。 */
+    private fun partFileOf(target: File, unitId: Int): File =
+        File(target.parentFile, "${target.name}.part$unitId")
+
     /** 单个分片的工作单元。end 可变：动态拆分时会缩短原分片边界。 */
     private class Unit(
         val id: Int,
         val start: Long,
         var end: Long,
+        /** 该分片自己的临时文件（并发写互不干扰，下载完再合并）。 */
+        val partFile: File,
     ) {
         @Volatile var position: Long = start
         @Volatile var done: Boolean = false
@@ -155,7 +161,7 @@ class GhostDownloader(
         if (resumed.isNotEmpty() && total > 0) {
             resumed.forEach { (s, p, e) ->
                 if (e < s) return@forEach
-                val u = Unit(unitIds.getAndIncrement(), s, e)
+                val u = Unit(unitIds.getAndIncrement(), s, e, partFileOf(target, unitIds.get()))
                 u.position = p.coerceIn(s, e + 1)
                 units.add(u)
                 received.addAndGet(u.position - u.start)
@@ -173,31 +179,25 @@ class GhostDownloader(
                     val len = base + if (i < rem) 1 else 0
                     if (len <= 0) continue
                     val end = start + len - 1
-                    units.add(Unit(unitIds.getAndIncrement(), start, end))
+                    val id = unitIds.getAndIncrement()
+                    units.add(Unit(id, start, end, partFileOf(target, id)))
                     start = end + 1
                 }
             } else {
-                units.add(Unit(unitIds.getAndIncrement(), 0, (total - 1).coerceAtLeast(0)))
+                val id0 = unitIds.getAndIncrement()
+                units.add(Unit(id0, 0, (total - 1).coerceAtLeast(0), partFileOf(target, id0)))
             }
         }
 
         if (units.isEmpty()) return Result(false, 0, total, "无有效分片")
-
-        // 3) 打开输出文件
-        val output = try {
-            RandomAccessFile(target, "rw")
-        } catch (e: IOException) {
-            return Result(false, 0, total, "无法写入文件: ${e.message}")
-        }
 
         val pool = Executors.newFixedThreadPool((maxWorkers + 4).coerceAtMost(32))
         val futures = ConcurrentHashMap<Int, Future<*>>()
         var firstError: String? = null
 
         try {
-            if (total > 0) output.setLength(total)
-            // 启动初始分片
-            units.forEach { u -> submit(pool, futures, u, url, reqHeaders, output) }
+            // 启动初始分片（各自写独立临时文件，互不抢锁）
+            units.forEach { u -> submit(pool, futures, u, url, reqHeaders) }
 
             // 4) 监控循环：动态拆分最慢分片 + 自动加速 + 落断点
             var lastBytes = 0L
@@ -219,11 +219,11 @@ class GhostDownloader(
                 if (done) break
 
                 // 失败分片重投
-                retryFailed(url, reqHeaders, output, pool, futures)
+                retryFailed(url, reqHeaders, pool, futures)
 
                 // 动态拆分最慢分片：慢的那片一分为二，新片从中间开始抢
                 if (supportsRange && total > 0) {
-                    splitSlowest(url, reqHeaders, output, pool, futures)
+                    splitSlowest(url, reqHeaders, pool, futures)
                 }
 
                 // 自动加速：速度稳定时加连接
@@ -234,9 +234,10 @@ class GhostDownloader(
                         speed,
                         now,
                     ) { newWorker ->
-                        val u = Unit(unitIds.getAndIncrement(), newWorker.start, newWorker.end)
+                        val uid = unitIds.getAndIncrement()
+                        val u = Unit(uid, newWorker.start, newWorker.end, partFileOf(target, uid))
                         units.add(u)
-                        submit(pool, futures, u, url, reqHeaders, output)
+                        submit(pool, futures, u, url, reqHeaders)
                         DiagLog.i(TAG, "autoSpeedUp split unit=${u.id} range=${u.start}-${u.end}")
                     }
                 }
@@ -254,14 +255,20 @@ class GhostDownloader(
             try {
                 pool.shutdownNow()
             } catch (_: Throwable) {}
-            runCatching { output.close() }
         }
 
         val failedUnit = units.firstOrNull { it.failed }
         if (failedUnit != null) {
             val err = firstError ?: "分片 ${failedUnit.id} 下载失败"
             DiagLog.i(TAG, "download failed: $err")
+            cleanupParts(target, units)
             return Result(false, received.get(), total, err)
+        }
+        // 合并所有分片临时文件 → 目标文件（对齐 N_m3u8DL-RE：分片独立下完再合并）
+        val merged = mergeParts(target, units)
+        if (!merged) {
+            cleanupParts(target, units)
+            return Result(false, received.get(), total, "分片合并失败")
         }
         // 完整性校验
         if (total > 0 && target.length() != total) {
@@ -285,7 +292,6 @@ class GhostDownloader(
     private fun splitSlowest(
         url: String,
         reqHeaders: Map<String, String>,
-        output: RandomAccessFile,
         pool: ExecutorService,
         futures: ConcurrentHashMap<Int, Future<*>>,
     ) {
@@ -301,24 +307,62 @@ class GhostDownloader(
 
         val oldEnd = slowest.end
         slowest.end = mid - 1
-        val newUnit = Unit(unitIds.getAndIncrement(), mid, oldEnd)
+        val nid = unitIds.getAndIncrement()
+        val newUnit = Unit(nid, mid, oldEnd, partFileOf(target, nid))
         units.add(newUnit)
-        submit(pool, futures, newUnit, url, reqHeaders, output)
+        submit(pool, futures, newUnit, url, reqHeaders)
         DiagLog.i(TAG, "splitSlowest unit=${slowest.id} ${slowest.start}-${slowest.end} + new=${newUnit.id} ${newUnit.start}-${newUnit.end}")
+    }
+
+    /**
+     * 按分片顺序合并临时文件 → 目标文件。
+     * 对齐 N_m3u8DL-RE：分片各自下完，最后顺序合并。
+     */
+    private fun mergeParts(target: File, units: List<Unit>): Boolean {
+        return runCatching {
+            val ordered = units.sortedBy { it.start }
+            target.outputStream().use { out ->
+                val buf = ByteArray(BUFFER)
+                ordered.forEach { u ->
+                    if (!u.partFile.exists()) {
+                        error("分片文件缺失: ${u.partFile.name}")
+                    }
+                    u.partFile.inputStream().use { input ->
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n == -1) break
+                            out.write(buf, 0, n)
+                        }
+                    }
+                }
+                out.flush()
+            }
+            // 合并完清临时分片
+            ordered.forEach { runCatching { it.partFile.delete() } }
+            true
+        }.getOrElse {
+            DiagLog.i(TAG, "merge failed: ${it.message}")
+            false
+        }
+    }
+
+    /** 清理分片临时文件。 */
+    private fun cleanupParts(target: File, units: List<Unit>) {
+        units.forEach { runCatching { it.partFile.delete() } }
     }
 
     /** 失败分片重投。 */
     private fun retryFailed(
         url: String,
         reqHeaders: Map<String, String>,
-        output: RandomAccessFile,
         pool: ExecutorService,
         futures: ConcurrentHashMap<Int, Future<*>>,
     ) {
         val failed = units.firstOrNull { it.failed } ?: return
         failed.failed = false
         failed.done = false
-        submit(pool, futures, failed, url, reqHeaders, output)
+        // 已有部分数据在临时文件里：从断点继续（append），不从头重下
+        submit(pool, futures, failed, url, reqHeaders, append = true)
     }
 
     /** 提交一个分片任务。 */
@@ -328,7 +372,8 @@ class GhostDownloader(
         unit: Unit,
         url: String,
         reqHeaders: Map<String, String>,
-        output: RandomAccessFile,
+        /** true=追加到已有临时文件（断点重投），false=覆盖 */
+        append: Boolean = false,
     ) {
         futures[unit.id] = pool.submit {
             runCatching {
@@ -364,7 +409,7 @@ class GhostDownloader(
                         throw IOException("空响应体")
                     }
                     body.byteStream().use { input ->
-                        writeData(input, unit, output)
+                        writeData(input, unit, unit.partFile, append)
                     }
                     unit.done = true
                 }
@@ -378,33 +423,37 @@ class GhostDownloader(
         }
     }
 
-    /** 写入分片数据。 */
-    private fun writeData(input: InputStream, unit: Unit, output: RandomAccessFile) {
+    /**
+     * 写入分片数据。
+     *
+     * 每个分片写自己的临时文件（对齐 N_m3u8DL-RE 的 DownloadPartsAsync 做法），
+     * 不并发 seek 写同一个目标文件——那会让所有分片抢同一把锁，
+     * 表现为"下载过程中频繁停顿"（我们之前的 synchronized(output) 就是元凶）。
+     */
+    private fun writeData(input: InputStream, unit: Unit, partFile: File, append: Boolean = false) {
         val buf = ByteArray(BUFFER)
-        while (true) {
-            if (canceled.get()) throw IOException("已取消")
-            val n = input.read(buf)
-            if (n == -1) break
-            // 分片被动态拆分后边界可能已缩短，超出部分丢弃（已下载的数据由新分片接管）
-            if (unit.position + n > unit.end + 1) {
-                val allowed = (unit.end + 1 - unit.position).toInt()
-                if (allowed <= 0) break
-                synchronized(output) {
-                    output.seek(unit.position)
-                    output.write(buf, 0, allowed)
+        // append=true：从文件末尾继续写（断点重投）；false：覆盖重写
+        java.io.RandomAccessFile(partFile, "rw").use { raf ->
+            raf.seek(if (append) raf.length() else 0L)
+            if (!append) raf.setLength(0L)
+            while (true) {
+                if (canceled.get()) throw IOException("已取消")
+                val n = input.read(buf)
+                if (n == -1) break
+                // 分片被动态拆分后边界可能已缩短，超出部分丢弃（已下载的数据由新分片接管）
+                if (unit.position + n > unit.end + 1) {
+                    val allowed = (unit.end + 1 - unit.position).toInt()
+                    if (allowed <= 0) break
+                    raf.write(buf, 0, allowed)
+                    unit.position += allowed.toLong()
+                    received.addAndGet(allowed.toLong())
+                    break
                 }
-                unit.position += allowed.toLong()
-                received.addAndGet(allowed.toLong())
-                break
+                raf.write(buf, 0, n)
+                unit.position += n.toLong()
+                received.addAndGet(n.toLong())
             }
-            synchronized(output) {
-                output.seek(unit.position)
-                output.write(buf, 0, n)
-            }
-            unit.position += n.toLong()
-            received.addAndGet(n.toLong())
         }
-        output.fd.sync()
     }
 
     /** 落 .ghd 断点记录。 */
@@ -476,20 +525,21 @@ class GhostDownloader(
             }
             val totalSize = if (total > 0) total else offset
 
-            val output = RandomAccessFile(target, "rw")
             val pool = Executors.newFixedThreadPool((maxWorkers + 4).coerceAtMost(32))
             val received = AtomicLong(0)
             val futures = ConcurrentHashMap<Int, Future<*>>()
             val idx = java.util.concurrent.atomic.AtomicInteger(0)
+            // HLS 分片也各写独立临时文件，最后顺序合并（避免并发 seek 抢锁导致停顿）
+            val partFiles = java.util.concurrent.ConcurrentHashMap<Int, File>()
             try {
                 hlsUnits.forEach { (seg, off) ->
-                    futures[idx.getAndIncrement()] = pool.submit {
+                    val sid = idx.getAndIncrement()
+                    val pf = File(target.parentFile, "${target.name}.hls$sid")
+                    partFiles[sid] = pf
+                    futures[sid] = pool.submit {
                         runCatching {
                             val data = HttpFetchProbe.bytes(seg.url, headers)
-                            synchronized(output) {
-                                output.seek(off)
-                                output.write(data)
-                            }
+                            pf.writeBytes(data)
                             received.addAndGet(data.size.toLong())
                             listener?.onProgress(received.get(), totalSize, 0L)
                         }.onFailure { e ->
@@ -499,9 +549,25 @@ class GhostDownloader(
                     }
                 }
                 futures.values.forEach { it.get() }
+                // 顺序合并分片 → 目标文件（按 sid 顺序 = 清单顺序）
+                target.outputStream().use { out ->
+                    val buf = ByteArray(BUFFER)
+                    partFiles.keys.sorted().forEach { sid ->
+                        val pf = partFiles[sid] ?: return@forEach
+                        if (!pf.exists()) return@forEach
+                        pf.inputStream().use { input ->
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n == -1) break
+                                out.write(buf, 0, n)
+                            }
+                        }
+                    }
+                    out.flush()
+                }
             } finally {
                 pool.shutdownNow()
-                runCatching { output.close() }
+                partFiles.values.forEach { runCatching { it.delete() } }
             }
             DiagLog.i(TAG, "hls download ok received=${received.get()} total=$totalSize")
             Result(true, received.get(), totalSize, null)
