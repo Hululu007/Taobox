@@ -37,6 +37,10 @@ object OfflineStore {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val gson = Gson()
+
+    /** 恢复任务失败时置 false，阻止状态流把空列表写回磁盘覆盖任务记录；用户操作后恢复 true。 */
+    @Volatile
+    private var persistEnabled = true
     // 线程安全：pump 在调用方线程 add、任务协程 finally 在 IO 线程 remove
     private val running = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
@@ -66,9 +70,10 @@ object OfflineStore {
         val d = SegmentedDownloader(root)
         downloader = d
         _episodes.value = readIndex(root)
-        restoreTasks(d)
-        // 先把当前快照同步进 _tasks，避免 collect 之前的入队丢失
-        _tasks.value = d.snapshot()
+        val restored = restoreTasks(d)
+        // 先把当前快照同步进 _tasks，避免 collect 之前的入队丢失；
+        // 恢复失败时不覆盖（保留磁盘上的任务记录，避免空列表把它冲掉）
+        if (restored) _tasks.value = d.snapshot() else persistEnabled = false
         scope.launch {
             d.state.collect { list ->
                 _tasks.value = list
@@ -105,11 +110,13 @@ object OfflineStore {
         }
     }
 
-    private fun restoreTasks(d: SegmentedDownloader) {
+    /** 恢复任务。返回是否成功：失败时**不**用空列表覆盖磁盘上的任务记录，
+     *  避免一次解析异常就把用户的任务全部弄丢（曾出现任务目录被连带清理）。 */
+    private fun restoreTasks(d: SegmentedDownloader): Boolean {
         val file = File(rootDir(), TASKS_FILE)
-        if (!file.exists()) return
-        runCatching {
-            val type = object : TypeToken<List<DownloadTask>>() {}.type
+        if (!file.exists()) return true
+        val type = object : TypeToken<List<DownloadTask>>() {}.type
+        val ok = runCatching {
             val list: List<DownloadTask> = gson.fromJson<List<DownloadTask>>(file.readText(), type).orEmpty()
             list.forEach { task ->
                 // 重启后一律落到暂停态，等用户手动继续；已完成的直接归位
@@ -126,10 +133,23 @@ object OfflineStore {
                     d.cancel(task.key)
                 }
             }
-        }.onFailure { AppLog.e("OfflineStore", it) }
+            true
+        }
+        ok.onFailure { err ->
+            AppLog.e("OfflineStore", err)
+            // 解析失败：把原文件备份成 .bad，保持磁盘内容不动，等下次启动再试
+            runCatching {
+                val bad = File(rootDir(), "${TASKS_FILE}.bad")
+                if (!bad.exists()) file.copyTo(bad)
+            }
+        }
+        return ok.getOrDefault(false)
     }
 
     private fun persistTasks() {
+        // 恢复任务失败时（磁盘文件解析异常）暂时关闭持久化，
+        // 否则状态流一发射就把空列表写回磁盘，把有效的任务记录冲掉
+        if (!persistEnabled) return
         runCatching {
             val root = rootDir()
             root.mkdirs()
@@ -232,6 +252,7 @@ object OfflineStore {
         playIndex: Int = -1,
         seriesRawUrl: String? = null,
     ): String {
+        persistEnabled = true
         // 优先用播放链路解析出的真实地址，NBY- 之类推送码直接下载必失败
         // 播放器的解析地址是一次性签名链接，拿来缓存会拿到失效页面，必须用自己的解析结果
         val resolvedUrl = rawUrl
@@ -503,9 +524,13 @@ object OfflineStore {
     fun isRunning(key: String): Boolean =
         requireDownloader().taskOf(key)?.state == TaskState.RUNNING
 
-    fun pause(key: String) = requireDownloader().pause(key)
+    fun pause(key: String) {
+        persistEnabled = true
+        requireDownloader().pause(key)
+    }
 
     fun resume(key: String) {
+        persistEnabled = true
         val d = requireDownloader()
         val task = d.taskOf(key) ?: return
         if (task.state == TaskState.DONE) return
@@ -533,7 +558,10 @@ object OfflineStore {
         persistTasks()
     }
 
-    fun cancel(key: String) = deleteOffline(key)
+    fun cancel(key: String) {
+        persistEnabled = true
+        deleteOffline(key)
+    }
 
     /** 直接更新任务的探测信息（不进队列也能用）。 */
     fun updateProbeInfo(key: String, probedSize: Long, probeSpeedBps: Long) {
