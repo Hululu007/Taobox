@@ -24,20 +24,7 @@ data class DownloadTask(
     val state: TaskState = TaskState.QUEUED,
     val error: String? = null,
     val speedBps: Long = 0L,
-    /** 测速结果（字节/秒），-1 表示未测速，0 表示测速失败。 */
-    val probeSpeedBps: Long = -1L,
-    /** 探测到的文件大小（-1 未知）。 */
-    val probedSize: Long = -1L,
     val createdAt: Long = System.currentTimeMillis(),
-    /**
-     * 解析上下文：任务里的 url 常带一次性签名（如 auth_key），过期后清单会 403。
-     * 存下源站定位信息，续传时重新过 playerContent 刷新地址，避免任务永久卡死。
-     */
-    val sourceKey: String? = null,
-    val vodId: String? = null,
-    val playFlag: String? = null,
-    val playIndex: Int = -1,
-    val seriesRawUrl: String? = null,
 ) {
     val progress: Float
         get() = if (totalBytes <= 0L) 0f else (doneBytes.toDouble() / totalBytes).toFloat().coerceIn(0f, 1f)
@@ -80,13 +67,6 @@ class SegmentedDownloader(
     }
 
     fun snapshot(): List<DownloadTask> = tasks.values.sortedByDescending { it.createdAt }
-
-    /** 续传时刷新任务的下载地址（原地址带的一次性签名可能已过期）。 */
-    fun updateTaskUrl(key: String, url: String) {
-        val old = tasks[key] ?: return
-        tasks[key] = old.copy(url = url)
-        publish()
-    }
 
     fun taskOf(key: String): DownloadTask? = tasks[key]
 
@@ -180,16 +160,6 @@ class SegmentedDownloader(
         mutate(key) { it.copy(doneBytes = done) }
     }
 
-    /** 更新探测/测速结果（供 UI 显示"可下载 · 大小 · 速度"）。 */
-    fun updateProbeInfo(key: String, probedSize: Long, probeSpeedBps: Long) {
-        mutate(key) {
-            it.copy(
-                probedSize = if (probedSize > 0) probedSize else it.probedSize,
-                probeSpeedBps = probeSpeedBps,
-            )
-        }
-    }
-
     /** HLS 先算出总字节数，UI 才能显示百分比。 */
     fun setExternalTotal(key: String, total: Long) {
         // 只在拿到更可信的估值时更新，且绝不清空已下载量
@@ -235,18 +205,7 @@ class SegmentedDownloader(
     fun remove(key: String) = cancel(key)
 
     /** 直链下载：返回最终任务状态（SUCCESS 之外所有路径都自行置位含 error 的状态）。 */
-    private suspend fun download(
-        key: String,
-        task: DownloadTask,
-        stop: AtomicBoolean,
-        cancel: AtomicBoolean,
-        /** true=强制走原 FmDownload 内核（Ghost 失败回退时用，避免再次进 Ghost）。 */
-        forceLegacy: Boolean = false,
-    ): TaskState {
-        // Ghost 内核（可选）：动态拆分慢分片 + 自动加速 + 严格 Range 校验 + .ghd 断点
-        if (!forceLegacy && com.github.avbox.osc.download.kernel.GhostConfig.enabled) {
-            return downloadWithGhost(key, task, stop, cancel)
-        }
+    private suspend fun download(key: String, task: DownloadTask, stop: AtomicBoolean, cancel: AtomicBoolean): TaskState {
         // 直链下载整份委托给 FongMi 的 FmDownload（久经考验：探测合并进首个请求、并发分片、
         // If-Range/ETag 校验、断点续传、Range 不支持时降级顺序下载）。速度与探测准度对齐 EasyBox。
         com.github.avbox.osc.util.DiagLog.i("CACHE", "fm download enter ${task.episodeName}")
@@ -391,113 +350,6 @@ class SegmentedDownloader(
             } else {
                 mutate(key) { it.copy(state = TaskState.FAILED, error = t.message ?: t.javaClass.simpleName) }
                 return TaskState.FAILED
-            }
-        } finally {
-            done.set(true)
-        }
-    }
-
-    /** Ghost 内核下载路径：动态分片 + 自动加速 + .ghd 断点续传。 */
-    private suspend fun downloadWithGhost(
-        key: String,
-        task: DownloadTask,
-        stop: AtomicBoolean,
-        cancel: AtomicBoolean,
-    ): TaskState {
-        com.github.avbox.osc.util.DiagLog.i("CACHE", "ghost download enter ${task.episodeName}")
-        mutate(key) { it.copy(state = TaskState.RUNNING, error = null) }
-        val dir = taskDir(key)
-        dir.mkdirs()
-        val target = File(dir, task.fileName)
-        val record = File(dir, task.fileName + ".ghd")
-
-        // 先用统一探测拿总大小（原来这里靠各源自己探，能探不能探看运气）
-        val probe = com.github.avbox.osc.download.kernel.DownloadKernel.probe(task.url, task.headers)
-        if (probe.ok && probe.size > 0) {
-            mutate(key) { it.copy(totalBytes = probe.size) }
-            com.github.avbox.osc.util.DiagLog.i(
-                "CACHE",
-                "ghost probe ${task.episodeName} size=${probe.size} range=${probe.supportsRange}",
-            )
-        }
-
-        val dl = com.github.avbox.osc.download.kernel.GhostDownloader(
-            headers = task.headers,
-            maxWorkers = com.github.avbox.osc.download.kernel.GhostConfig.workers * 2,
-            initialWorkers = com.github.avbox.osc.download.kernel.GhostConfig.workers,
-        )
-        // 监视 stop/cancel：置位即取消 Ghost 内核
-        val done = java.util.concurrent.atomic.AtomicBoolean(false)
-        val watcher = Thread {
-            while (!done.get() && !stop.get() && !cancel.get()) {
-                try {
-                    Thread.sleep(200)
-                } catch (_: InterruptedException) {
-                    break
-                }
-            }
-            if (stop.get() || cancel.get()) dl.cancel()
-        }
-        watcher.isDaemon = true
-        watcher.start()
-
-        return try {
-            val result = withContext(Dispatchers.IO) {
-                dl.download(
-                    task.url,
-                    target,
-                    record,
-                    object : com.github.avbox.osc.download.kernel.GhostDownloader.ProgressListener {
-                        override fun onProgress(downloaded: Long, total: Long, speedBytesPerSec: Long) {
-                            mutate(key) {
-                                it.copy(
-                                    totalBytes = if (total > 0) total else it.totalBytes,
-                                    doneBytes = downloaded,
-                                    speedBps = speedBytesPerSec,
-                                )
-                            }
-                        }
-                    },
-                )
-            }
-            if (cancel.get()) {
-                mutate(key) { it.copy(state = TaskState.CANCELED, speedBps = 0) }
-                TaskState.CANCELED
-            } else if (stop.get()) {
-                mutate(key) { it.copy(state = TaskState.PAUSED, speedBps = 0) }
-                TaskState.PAUSED
-            } else if (result.success && target.exists()) {
-                mutate(key) { it.copy(state = TaskState.DONE, doneBytes = target.length(), totalBytes = target.length(), speedBps = 0) }
-                File(dir, COMPLETE_FLAG).writeText(task.url)
-                TaskState.DONE
-            } else {
-                // Ghost 内核失败：非永久错误时回退原 FmDownload（老内核久经考验，作为兜底）
-                val msg = result.error ?: ""
-                val permanent = com.github.avbox.osc.download.kernel.GhostErrors.isPermanentError(msg)
-                com.github.avbox.osc.util.DiagLog.i(
-                    "CACHE",
-                    "ghost failed ${task.episodeName} permanent=$permanent msg=${msg.take(60)}",
-                )
-                if (permanent) {
-                    mutate(key) { it.copy(state = TaskState.FAILED, error = msg) }
-                    TaskState.FAILED
-                } else {
-                    stop.set(false); cancel.set(false)
-                    download(key, task, stop, cancel, forceLegacy = true)
-                }
-            }
-        } catch (t: Throwable) {
-            AppLog.e("GhostDownload", t)
-            com.github.avbox.osc.util.DiagLog.i("CACHE", "ghost error ${task.episodeName} msg=${t.message?.take(60)}")
-            if (cancel.get()) {
-                mutate(key) { it.copy(state = TaskState.CANCELED, speedBps = 0) }
-                TaskState.CANCELED
-            } else if (stop.get()) {
-                mutate(key) { it.copy(state = TaskState.PAUSED, speedBps = 0) }
-                TaskState.PAUSED
-            } else {
-                mutate(key) { it.copy(state = TaskState.FAILED, error = t.message ?: t.javaClass.simpleName) }
-                TaskState.FAILED
             }
         } finally {
             done.set(true)

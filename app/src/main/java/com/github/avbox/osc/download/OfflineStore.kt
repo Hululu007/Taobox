@@ -37,10 +37,6 @@ object OfflineStore {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val gson = Gson()
-
-    /** 恢复任务失败时置 false，阻止状态流把空列表写回磁盘覆盖任务记录；用户操作后恢复 true。 */
-    @Volatile
-    private var persistEnabled = true
     // 线程安全：pump 在调用方线程 add、任务协程 finally 在 IO 线程 remove
     private val running = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
@@ -70,10 +66,9 @@ object OfflineStore {
         val d = SegmentedDownloader(root)
         downloader = d
         _episodes.value = readIndex(root)
-        val restored = restoreTasks(d)
-        // 先把当前快照同步进 _tasks，避免 collect 之前的入队丢失；
-        // 恢复失败时不覆盖（保留磁盘上的任务记录，避免空列表把它冲掉）
-        if (restored) _tasks.value = d.snapshot() else persistEnabled = false
+        restoreTasks(d)
+        // 先把当前快照同步进 _tasks，避免 collect 之前的入队丢失
+        _tasks.value = d.snapshot()
         scope.launch {
             d.state.collect { list ->
                 _tasks.value = list
@@ -110,13 +105,11 @@ object OfflineStore {
         }
     }
 
-    /** 恢复任务。返回是否成功：失败时**不**用空列表覆盖磁盘上的任务记录，
-     *  避免一次解析异常就把用户的任务全部弄丢（曾出现任务目录被连带清理）。 */
-    private fun restoreTasks(d: SegmentedDownloader): Boolean {
+    private fun restoreTasks(d: SegmentedDownloader) {
         val file = File(rootDir(), TASKS_FILE)
-        if (!file.exists()) return true
-        val type = object : TypeToken<List<DownloadTask>>() {}.type
-        val ok = runCatching {
+        if (!file.exists()) return
+        runCatching {
+            val type = object : TypeToken<List<DownloadTask>>() {}.type
             val list: List<DownloadTask> = gson.fromJson<List<DownloadTask>>(file.readText(), type).orEmpty()
             list.forEach { task ->
                 // 重启后一律落到暂停态，等用户手动继续；已完成的直接归位
@@ -133,23 +126,10 @@ object OfflineStore {
                     d.cancel(task.key)
                 }
             }
-            true
-        }
-        ok.onFailure { err ->
-            AppLog.e("OfflineStore", err)
-            // 解析失败：把原文件备份成 .bad，保持磁盘内容不动，等下次启动再试
-            runCatching {
-                val bad = File(rootDir(), "${TASKS_FILE}.bad")
-                if (!bad.exists()) file.copyTo(bad)
-            }
-        }
-        return ok.getOrDefault(false)
+        }.onFailure { AppLog.e("OfflineStore", it) }
     }
 
     private fun persistTasks() {
-        // 恢复任务失败时（磁盘文件解析异常）暂时关闭持久化，
-        // 否则状态流一发射就把空列表写回磁盘，把有效的任务记录冲掉
-        if (!persistEnabled) return
         runCatching {
             val root = rootDir()
             root.mkdirs()
@@ -241,29 +221,15 @@ object OfflineStore {
         return HlsDownloader.fingerprint(raw).take(24)
     }
 
-    fun enqueue(
-        vodName: String,
-        episodeName: String,
-        rawUrl: String,
-        headers: Map<String, String>,
-        sourceKey: String? = null,
-        vodId: String? = null,
-        playFlag: String? = null,
-        playIndex: Int = -1,
-        seriesRawUrl: String? = null,
-    ): String {
-        persistEnabled = true
+    fun enqueue(vodName: String, episodeName: String, rawUrl: String, headers: Map<String, String>): String {
         // 优先用播放链路解析出的真实地址，NBY- 之类推送码直接下载必失败
         // 播放器的解析地址是一次性签名链接，拿来缓存会拿到失效页面，必须用自己的解析结果
         val resolvedUrl = rawUrl
         // 本地代理地址（127.0.0.1:9978/proxy?...）必须还原成真实地址，
         // 否则代理返回的响应里混着自己插入的数据，下载器解析会乱码失败
         val url = unwrapProxyUrl(resolvedUrl)
-        // 非 http 协议（magnet/ftp/ed2k 等）交给 Ghost 协议内核处理，
-        // 不再一律拒绝——这是"有的能下有的不能"的根因之一。
-        val isHttp = url.startsWith("http://") || url.startsWith("https://")
-        if (!isHttp && !com.github.avbox.osc.download.kernel.GhostProbe.detectProtocol(url).let { it == "magnet" || it == "ftp" || it == "ed2k" }) {
-            AppLog.i("OfflineStore skip unsupported url for $vodName / $episodeName")
+        if (!url.startsWith("http://") && !url.startsWith("https://")) {
+            AppLog.i("OfflineStore skip non-http url for $vodName / $episodeName")
             return ""
         }
         val key = taskKeyOf(vodName, episodeName, url)
@@ -291,11 +257,6 @@ object OfflineStore {
                     url = url,
                     headers = headers,
                     fileName = existing.fileName,
-                    sourceKey = sourceKey ?: existing.sourceKey,
-                    vodId = vodId ?: existing.vodId,
-                    playFlag = playFlag ?: existing.playFlag,
-                    playIndex = if (playIndex >= 0) playIndex else existing.playIndex,
-                    seriesRawUrl = seriesRawUrl ?: existing.seriesRawUrl,
                 ),
             )
             _tasks.value = d.snapshot()
@@ -324,11 +285,6 @@ object OfflineStore {
                 url = url,
                 headers = headers,
                 fileName = fileName,
-                sourceKey = sourceKey,
-                vodId = vodId,
-                playFlag = playFlag,
-                playIndex = playIndex,
-                seriesRawUrl = seriesRawUrl,
             ),
         )
         _tasks.value = d.snapshot()
@@ -340,23 +296,18 @@ object OfflineStore {
         return key
     }
 
-    /** 把本地代理地址还原成它包裹的原始 URL。
-     *  但 m3u8 清单不能拆：拆了会直接打源站 CDN（实测 xgplay17 的 TLS 被断 connection closed，
-     *  而走代理时源站能正确 302 到可用节点），清单本身必须留在代理通道里。 */
+    /** 把本地代理地址还原成它包裹的原始 URL。 */
     private fun unwrapProxyUrl(url: String): String {
         if (!url.contains("127.0.0.1") && !url.contains("localhost")) return url
         if (!url.contains("/proxy?")) return url
-        // m3u8 清单：保持代理地址
-        val inner = runCatching {
+        return runCatching {
             val query = url.substringAfter("/proxy?", "")
-            val raw = query.split("&")
+            val inner = query.split("&")
                 .firstOrNull { it.startsWith("url=") }
                 ?.substringAfter("url=")
                 ?: return url
-            java.net.URLDecoder.decode(raw, "UTF-8")
+            java.net.URLDecoder.decode(inner, "UTF-8")
         }.getOrDefault(url)
-        if (inner.contains(".m3u8")) return url
-        return inner
     }
 
     private fun guessFileName(key: String, url: String): String {
@@ -415,41 +366,6 @@ object OfflineStore {
         }
     }
 
-    /**
-     * 用任务保存的源站定位信息重新解析地址。
-     * 任务里的 url 常带一次性签名，过期后无法直接续传；这里构造一个只含该集的
-     * 轻量 VodInfo，走与缓存入队完全相同的解析+探测流程，返回第一个探测通过的地址。
-     */
-    private suspend fun refreshTaskUrl(task: DownloadTask): String? {
-        val sourceKey = task.sourceKey ?: return null
-        val flag = task.playFlag ?: return null
-        val idx = if (task.playIndex >= 0) task.playIndex else 0
-        val rawUrl = task.seriesRawUrl ?: return null
-        val vod = com.github.avbox.osc.bean.VodInfo(
-            id = task.vodId,
-            name = task.vodName,
-            playFlag = flag,
-            playIndex = idx,
-            sourceKey = sourceKey,
-            seriesMap = linkedMapOf(
-                flag to mutableListOf(
-                    com.github.avbox.osc.bean.VodInfo.VodSeries(task.episodeName, rawUrl),
-                ),
-            ),
-        )
-        val cands = runCatching {
-            kotlinx.coroutines.withTimeoutOrNull(30_000L) {
-                com.github.avbox.osc.player.DirectLinkResolver.resolveCandidates(vod, flag, idx)
-            }
-        }.getOrNull().orEmpty()
-        val ok = cands.firstOrNull {
-            runCatching {
-                com.github.avbox.osc.download.kernel.DownloadKernel.probe(it.url, it.headers)
-            }.getOrNull()?.ok == true
-        }
-        return (ok ?: cands.firstOrNull())?.url
-    }
-
     private suspend fun downloadHls(d: SegmentedDownloader, task: DownloadTask, hls: HlsDownloader) {
         val dir = d.taskDir(task.key)
         dir.mkdirs()
@@ -459,21 +375,7 @@ object OfflineStore {
         var hlsSkipped = 0
         try {
             com.github.avbox.osc.util.DiagLog.i("CACHE", "hls parse start ${task.episodeName}")
-            val playlist = try {
-                hls.parse(task.url)
-            } catch (t: Throwable) {
-                // 任务里存的地址常带一次性签名（auth_key 等），过期后清单直接 403。
-                // 用任务保存的源站定位信息重新过 playerContent 拿新地址，别让任务永久卡死。
-                val fresh = refreshTaskUrl(task)
-                if (fresh != null) {
-                    com.github.avbox.osc.util.DiagLog.i(
-                        "CACHE",
-                        "hls refresh url ${task.episodeName} -> ${fresh.take(70)}（原地址失效）",
-                    )
-                    d.updateTaskUrl(task.key, fresh)
-                    hls.parse(fresh)
-                } else throw t
-            }
+            val playlist = hls.parse(task.url)
             // 视频总大小：分片采样 + 时长码率估算，开始下载前就显示总量
             val estimate = hls.probeVideoTotalBytes(playlist)
             if (estimate > 0) d.setExternalTotal(task.key, estimate)
@@ -524,13 +426,9 @@ object OfflineStore {
     fun isRunning(key: String): Boolean =
         requireDownloader().taskOf(key)?.state == TaskState.RUNNING
 
-    fun pause(key: String) {
-        persistEnabled = true
-        requireDownloader().pause(key)
-    }
+    fun pause(key: String) = requireDownloader().pause(key)
 
     fun resume(key: String) {
-        persistEnabled = true
         val d = requireDownloader()
         val task = d.taskOf(key) ?: return
         if (task.state == TaskState.DONE) return
@@ -558,42 +456,7 @@ object OfflineStore {
         persistTasks()
     }
 
-    fun cancel(key: String) {
-        persistEnabled = true
-        deleteOffline(key)
-    }
-
-    /** 直接更新任务的探测信息（不进队列也能用）。 */
-    fun updateProbeInfo(key: String, probedSize: Long, probeSpeedBps: Long) {
-        requireDownloader().updateProbeInfo(key, probedSize, probeSpeedBps)
-    }
-
-    /**
-     * 对指定任务做统一测速（走 DownloadKernel 门面）。
-     *
-     * 结果写回任务的 probeSpeedBps，UI 直接显示。
-     * 同时用统一探测补齐文件大小（之前有的源探不到大小）。
-     */
-    fun probeAndSpeed(key: String) {
-        val task = requireDownloader().taskOf(key) ?: return
-        scope.launch {
-            val probe = com.github.avbox.osc.download.kernel.DownloadKernel.probe(task.url, task.headers)
-            var speed = 0L
-            if (probe.ok) {
-                // 下载进行中测速会和下载抢带宽，结果不准——这种情况只做探测不测速
-                val running = requireDownloader().taskOf(key)?.state == TaskState.RUNNING
-                if (!running) {
-                    val s = com.github.avbox.osc.download.kernel.DownloadKernel.speed(task.url, task.headers)
-                    speed = if (s.ok) s.bytesPerSec else 0L
-                }
-            }
-            requireDownloader().updateProbeInfo(key, probe.size, speed)
-            com.github.avbox.osc.util.DiagLog.i(
-                "CACHE",
-                "probe+speed $key size=${probe.size} speed=$speed ok=${probe.ok}",
-            )
-        }
-    }
+    fun cancel(key: String) = deleteOffline(key)
 
     fun pauseAll() {
         requireDownloader().snapshot()

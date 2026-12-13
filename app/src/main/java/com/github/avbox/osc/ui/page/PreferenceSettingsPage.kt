@@ -4,7 +4,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -12,7 +11,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -513,90 +511,6 @@ fun PreferenceSettingsScreen(onNavigateBack: () -> Unit) {
                             }
                         },
                     )
-                }
-                SettingsCard(SettingsCardPosition.MIDDLE) {
-                    // Ghost 下载内核（移植自 Ghost-Downloader-3）
-                    var ghostOn by remember { mutableStateOf(com.github.avbox.osc.download.kernel.GhostConfig.enabled) }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Ghost 下载内核", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                "动态拆分慢分片 · 自动加速 · 严格 Range 校验 · .ghd 断点续传",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Switch(checked = ghostOn, onCheckedChange = {
-                            ghostOn = it
-                            com.github.avbox.osc.download.kernel.GhostConfig.enabled = it
-                            if (it) com.github.avbox.osc.download.kernel.GhostConfig.initDefaultIdentity()
-                        })
-                    }
-                    if (ghostOn) {
-                        Spacer(Modifier.height(8.dp))
-                        var ghostWorkers by remember {
-                            mutableStateOf(com.github.avbox.osc.download.kernel.GhostConfig.workers.toFloat())
-                        }
-                        SettingsSliderRow(
-                            title = "Ghost 初始分片",
-                            subtitle = "慢分片会被动态拆分，实际连接数可能更高",
-                            leadingIconRes = R.drawable.ic_pref_download_tasks,
-                            value = ghostWorkers,
-                            valueText = "$ghostWorkers",
-                            valueRange = 1f..16f,
-                            steps = 7,
-                            onValueChange = { ghostWorkers = it.roundToInt().coerceIn(1, 16).toFloat() },
-                            onValueChangeFinished = {
-                                com.github.avbox.osc.download.kernel.GhostConfig.workers = ghostWorkers.roundToInt()
-                            },                        )
-                        Spacer(Modifier.height(4.dp))
-                        // TLS 指纹通道（curl-impersonate）：默认关闭。
-                        // 自编译的 BoringSSL 与部分 CDN 握手不兼容，会把本来能下的源搞坏，
-                        // 所以作为可选项，需要时手动开。
-                        var fpOn by remember {
-                            mutableStateOf(com.github.avbox.osc.download.kernel.GhostConfig.fingerprintEnabled)
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("TLS 浏览器指纹", style = MaterialTheme.typography.bodyMedium)
-                                Text(
-                                    "Chrome 握手特征，绕过 CDN 指纹限速（部分源不兼容）",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Switch(checked = fpOn, onCheckedChange = {
-                                fpOn = it
-                                com.github.avbox.osc.download.kernel.GhostConfig.fingerprintEnabled = it
-                            })
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        // 身份预设：按 host 配 UA / Referer（不同源要求不同，这是"有的能下有的不能"的关键）
-                        var showIdentity by remember { mutableStateOf(false) }
-                        var identityCount by remember {
-                            mutableStateOf(com.github.avbox.osc.download.kernel.GhostConfig.identity().size)
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("下载身份预设", style = MaterialTheme.typography.bodyMedium)
-                                Text(
-                                    "按站点配 UA/Referer（$identityCount 条）",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            TextButton(onClick = { showIdentity = true }) { Text("编辑") }
-                        }
-                        if (showIdentity) {
-                            GhostIdentityDialog(
-                                onDismiss = { showIdentity = false },
-                                onSave = { list ->
-                                    com.github.avbox.osc.download.kernel.GhostConfig.saveIdentity(list)
-                                    identityCount = list.size
-                                },
-                            )
-                        }
-                    }
                 }
                 SettingsCard(SettingsCardPosition.LAST) {
                     SettingsSliderRow(

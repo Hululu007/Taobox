@@ -29,20 +29,10 @@ object HttpFetch {
      * 有些源分片请求会无限挂起（不回数据也不断开，readTimeout 对慢速 drip 不触发），
      * 并发按序写盘时第一片卡住就整单 0B / 只下一个分片（实测症状）。
      * callTimeout 到点强制失败 → 上层重试，不无限卡。
-     *
-     * DNS 强制 IPv4：设备只有 IPv6 出口时，CDN 解析出的 IPv6（Cloudflare 的
-     * 2606:4700:3032::ac43:8136 等）走 IPv6 连不通 → 每分片 connect 几秒/超时，
-     * 表现为"下载极慢 + 频繁失败"。IPv4 直连是几毫秒级。
      */
     private val hlsClient by lazy {
         client.newBuilder()
-            // 慢源实测单连接只有 ~37KB/s（1.1MB 分片 30s 下不完），8 并发争抢带宽时
-            // 60s readTimeout 会把正常分片判成 timeout → 大量分片被跳过 → 文件缺段花屏。
-            // 放宽到 180s/300s，让慢分片能下完。
-            .callTimeout(300, TimeUnit.SECONDS)
-            .connectTimeout(20, TimeUnit.SECONDS)
-            .readTimeout(180, TimeUnit.SECONDS)
-            .dns(com.github.avbox.osc.net.CachingDns.Ipv4First(client.dns))
+            .callTimeout(90, TimeUnit.SECONDS)
             .build()
     }
 
@@ -94,29 +84,6 @@ object HttpFetch {
         return bytesWith(hlsClient, url, headers)
     }
 
-    /**
-     * HLS 分片按 Range 取一段（慢分片拆两半并发用）。
-     *
-     * 服务端不支持 Range 时（返回 200 全量）直接返回空数组，调用方退回整片下载。
-     */
-    fun bytesHlsRange(
-        url: String,
-        range: String,
-        headers: Map<String, String> = emptyMap(),
-    ): ByteArray {
-        return runCatching {
-            val req = okhttp3.Request.Builder().url(url)
-            headers.forEach { (k, v) -> req.header(k, v) }
-            req.header("Range", range)
-            req.header("Accept-Encoding", "identity")
-            hlsClient.newCall(req.build()).execute().use { resp ->
-                // 206 = 真的按 Range 返回了；200 = 服务端忽略了 Range（给全量），不能用
-                if (resp.code != 206) return@use ByteArray(0)
-                resp.body?.bytes() ?: ByteArray(0)
-            }
-        }.getOrElse { ByteArray(0) }
-    }
-
     private fun bytesWith(c: OkHttpClient, url: String, headers: Map<String, String>): ByteArray {
         val t0 = System.currentTimeMillis()
         c.newCall(request(url, headers)).execute().use { resp ->
@@ -133,23 +100,7 @@ object HttpFetch {
     }
 
     fun text(url: String, headers: Map<String, String> = emptyMap()): String {
-        // 走 hlsClient（IPv4 优先 + 45s 超时）：清单解析也属于下载链路，
-        // 用原始 client 会命中 DoH 解析出的不可达节点 → SSLHandshakeException
-        return String(bytesWith(hlsClient, url, headers), Charsets.UTF_8)
-    }
-
-    /**
-     * 取文本并返回重定向后的最终URL。
-     * HLS的m3u8常有302跳转(如 svip.xgplay17.com → svip17.dibgrt.com)，
-     * 相对分片路径必须按最终URL解析，否则分片会落在旧host上返回404。
-     */
-    fun textWithFinalUrl(url: String, headers: Map<String, String> = emptyMap()): Pair<String, String> {
-        client.newCall(request(url, headers)).execute().use { resp ->
-            if (!resp.isSuccessful) throw IllegalStateException("http ${resp.code} for $url")
-            val body = resp.body?.string() ?: ""
-            val finalUrl = resp.request.url.toString()
-            return body to finalUrl
-        }
+        return String(bytes(url, headers), Charsets.UTF_8)
     }
 
     fun headBytes(url: String, count: Int, headers: Map<String, String> = emptyMap()): ByteArray {

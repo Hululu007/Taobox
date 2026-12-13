@@ -1437,136 +1437,42 @@ class DetailViewModel : ViewModel(), TmdbPosterCache {
             return
         }
         val name = info.name ?: return
-        val headers = headerMapForCurrentSource()
         com.github.avbox.osc.util.DiagLog.i("CACHE", "cache resolve start name=$name count=${positions.size}")
         viewModelScope.launch(Dispatchers.IO) {
             var ok = 0
             var fail = 0
             var firstQueuedKey: String? = null
-            // 并行解析：串行的话每集都要等 spider，几十集就是几十秒。
-            // Ghost 的做法是所有任务同时起来；这里用固定并发（4）避免压垮 spider。
-            val semaphore = Semaphore(4)
-            val results = positions.map { idx ->
-                async {
-                    val series = list.getOrNull(idx) ?: return@async null
-                    val epName = series.name ?: (idx + 1).toString()
-                    semaphore.withPermit {
-                        // 源站一次可能给多条线路，且每次解析会轮换到不同线路；
-                        // 播放链路会自动换线路，缓存原来只取第一条，拿到连不通的线路就必然下载失败。
-                        // 这里最多重新解析 3 次，逐条探测，取第一条真正连得通的。
-                        var chosen: com.github.avbox.osc.player.DirectLinkResolver.Resolved? = null
-                        var chosenProbe: com.github.avbox.osc.download.kernel.GhostProbe.Result? = null
-                        var fallback: com.github.avbox.osc.player.DirectLinkResolver.Resolved? = null
-                        var chosenIdx = -1
-                        // 线路顺序：当前线路优先，其余线路按播放链路的顺序（播放失败时就是这么换线的）
-                        val currentSeries = list.getOrNull(idx)
-                        val orderedFlags = ArrayList<String>()
-                        info.playFlag?.let { orderedFlags.add(it) }
-                        com.github.avbox.osc.data.EpisodeMatcher.lineFlagsInDisplayOrder(info).forEach { f ->
-                            if (!orderedFlags.contains(f)) orderedFlags.add(f)
-                        }
-                        kotlinx.coroutines.withTimeoutOrNull(150_000L) {
-                            for (flag in orderedFlags) {
-                                val targetList = info.seriesMap?.get(flag) ?: continue
-                                val tIdx = if (flag == info.playFlag) {
-                                    idx
-                                } else {
-                                    com.github.avbox.osc.data.EpisodeMatcher.sameEpisodeIndex(currentSeries, targetList, idx)
-                                }
-                                if (tIdx < 0 || tIdx >= targetList.size) continue
-                                // 当前线路多重试几次（源站每次解析可能轮换线路），其余线路各试一次
-                                val attempts = if (flag == info.playFlag) 3 else 1
-                                for (attempt in 0 until attempts) {
-                                    // 单集解析加 45s 超时：spider 慢时 20s 太紧会全部超时
-                                    val cands = runCatching {
-                                        kotlinx.coroutines.withTimeoutOrNull(45_000L) {
-                                            com.github.avbox.osc.player.DirectLinkResolver.resolveCandidates(info, flag, tIdx)
-                                        }
-                                    }.getOrNull().orEmpty()
-                                    if (cands.isEmpty()) continue
-                                    if (fallback == null) fallback = cands.first()
-                                    for (c in cands) {
-                                        val p = com.github.avbox.osc.download.kernel.DownloadKernel.probe(c.url, c.headers)
-                                        com.github.avbox.osc.util.DiagLog.i(
-                                            "CACHE",
-                                            "cache probe $name / $epName flag=$flag try=$attempt ok=${p.ok} size=${p.size} range=${p.supportsRange} proto=${p.protocol} err=${p.error} url=${c.url.take(60)}",
-                                        )
-                                        if (p.ok) {
-                                            chosen = c
-                                            chosenProbe = p
-                                            chosenIdx = tIdx
-                                            break
-                                        }
-                                    }
-                                    if (chosen != null) break
-                                }
-                                if (chosen != null) break
-                            }
-                        }
-                        // 全部线路都探不通时，再试播放链路已经解析出的地址（先探测验证，一次性签名不过就丢弃）
-                        if (chosen == null) {
-                            val played = com.github.avbox.osc.data.ResolvedUrlStore.get(name, epName)
-                            if (!played.isNullOrBlank()) {
-                                val p = runCatching {
-                                    com.github.avbox.osc.download.kernel.DownloadKernel.probe(played, headers)
-                                }.getOrNull()
-                                com.github.avbox.osc.util.DiagLog.i(
-                                    "CACHE",
-                                    "cache probe $name / $epName played-url ok=${p?.ok} err=${p?.error} url=${played.take(60)}",
-                                )
-                                if (p != null && p.ok) {
-                                    chosen = com.github.avbox.osc.player.DirectLinkResolver.Resolved(played, headers, info.playFlag)
-                                    chosenProbe = p
-                                }
-                            }
-                        }
-                        // 全部候选都探不通时仍入队第一条：探测可能比真实下载严格，
-                        // 保持原有行为不比现在差，由下载层自己再报错。
-                        val resolved = chosen ?: fallback
-                        if (resolved == null) {
-                            com.github.avbox.osc.util.DiagLog.i("CACHE", "cache resolve fail/timeout $name / $epName")
-                            AppLog.i("echo-cache resolve failed/timeout: $name / $epName")
-                            null
-                        } else {
-                            val probe = chosenProbe
-                            if (probe != null && probe.ok && probe.size > 0 && probe.supportsRange) {
-                                // 支持断点 → 启用 Ghost 内核（动态拆分+自动加速+.ghd断点）
-                                com.github.avbox.osc.download.kernel.GhostConfig.enabled = true
-                                // 首次启用时补齐内置身份预设（用户自己配的不覆盖）
-                                com.github.avbox.osc.download.kernel.GhostConfig.initDefaultIdentity()
-                            }
-                            val queued = OfflineStore.enqueue(
-                                name,
-                                epName,
-                                resolved.url,
-                                resolved.headers,
-                                sourceKey = info.sourceKey,
-                                vodId = info.id,
-                                playFlag = resolved.flag ?: info.playFlag,
-                                playIndex = if (chosen != null) chosenIdx else idx,
-                                seriesRawUrl = series.url,
-                            )
-                            if (queued.isNotEmpty() && probe != null && probe.ok && probe.size > 0) {
-                                OfflineStore.updateProbeInfo(queued, probe.size, -1L)
-                            }
-                            // 自动测速：拿到直链后立刻测一下，用户在下载页就能看到真实速度
-                            if (queued.isNotEmpty() && probe != null && probe.ok) {
-                                OfflineStore.probeAndSpeed(queued)
-                            }
-                            com.github.avbox.osc.util.DiagLog.i(
-                                "CACHE",
-                                "cache resolve ok $name / $epName probed=${chosen != null} url=${resolved.url.take(70)} queued=${queued.isNotEmpty()}",
-                            )
-                            if (queued.isNotEmpty()) queued else null
-                        }
-                    }
+            positions.forEach { idx ->
+                val series = list.getOrNull(idx) ?: return@forEach
+                val epName = series.name ?: (idx + 1).toString()
+                // 用户中途删除本轮任务（测试后删除）时中止剩余解析，不再继续入队
+                val fk = firstQueuedKey
+                if (fk != null && OfflineStore.stateOf(fk) == com.github.avbox.osc.download.TaskState.CANCELED) {
+                    AppLog.i("echo-cache enqueue aborted: user deleted $fk")
+                    return@forEach
                 }
-            }.awaitAll()
-            results.forEach { q ->
-                if (q != null) {
-                    ok++
-                    if (firstQueuedKey == null) firstQueuedKey = q
-                } else fail++
+                // 单集解析加 45s 超时：spider 慢时 20s 太紧会全部超时，
+                // 表现为"只提示解析、没有后续任务"（全 fail 但 UI 看不出原因）
+                val resolved = runCatching {
+                    kotlinx.coroutines.withTimeoutOrNull(45_000L) {
+                        com.github.avbox.osc.player.DirectLinkResolver.resolve(info, info.playFlag, idx)
+                    }
+                }.getOrNull()
+                if (resolved == null) {
+                    fail++
+                    com.github.avbox.osc.util.DiagLog.i("CACHE", "cache resolve fail/timeout $name / $epName")
+                    AppLog.i("echo-cache resolve failed/timeout: $name / $epName")
+                } else {
+                    val queued = OfflineStore.enqueue(name, epName, resolved.url, resolved.headers)
+                    com.github.avbox.osc.util.DiagLog.i(
+                        "CACHE",
+                        "cache resolve ok $name / $epName url=${resolved.url.take(70)} queued=${queued.isNotEmpty()}",
+                    )
+                    if (queued.isNotEmpty()) {
+                        if (firstQueuedKey == null) firstQueuedKey = queued
+                        ok++
+                    } else fail++
+                }
             }
             com.github.avbox.osc.util.DiagLog.i("CACHE", "cache resolve done name=$name ok=$ok fail=$fail")
             withContext(Dispatchers.Main) { onDone(ok, fail) }
