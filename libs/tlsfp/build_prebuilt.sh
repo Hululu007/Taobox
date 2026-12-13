@@ -175,22 +175,13 @@ cp "$WORK/nghttp2-installed/lib/libnghttp2.a" "$WORK/" 2>/dev/null || true
 cp "$WORK/boringssl/build/ssl/libssl.a" "$WORK/" 2>/dev/null || true
 cp "$WORK/boringssl/build/crypto/libcrypto.a" "$WORK/" 2>/dev/null || true
 
-# 合并成一个静态库：必须解出各库的 .o 成员再统一打包。
-# 直接 ar rcs 嵌套 .a 会让链接器报 "archive member is neither ET_REL nor LLVM bitcode"。
-mkdir -p "$WORK/merge"
-rm -rf "$WORK/merge" && mkdir -p "$WORK/merge"
-for lib in "$WORK/libcurl-impersonate.a" "$WORK/libnghttp2.a" "$WORK/libssl.a" "$WORK/libcrypto.a"; do
-  [ -f "$lib" ] || continue
-  ex="$WORK/merge/ex_$(basename "$lib" .a)"
-  rm -rf "$ex" && mkdir -p "$ex"
-  ( cd "$ex" && "$AR" x "$lib" 2>/dev/null || true )
-  find "$ex" -name '*.o' -exec cp -f {} "$WORK/merge/" \; 2>/dev/null || true
-done
-rm -f "$WORK/libcombined.a"
-( cd "$WORK/merge" && "$AR" rcs "$WORK/libcombined.a" ./*.o 2>/dev/null || true )
-[ -f "$WORK/libcombined.a" ] || cp "$WORK/libcurl-impersonate.a" "$WORK/libcombined.a"
+# 直接输出多个静态库（不做 ar 合并——嵌套 archive 链接器不认）
+mkdir -p "$OUT/$ABI/lib"
+cp -f "$WORK/curl-installed/lib/libcurl.a" "$OUT/$ABI/lib/libcurl-impersonate.a"
+cp -f "$WORK/nghttp2-installed/lib/libnghttp2.a" "$OUT/$ABI/lib/" 2>/dev/null || true
+cp -f "$WORK/boringssl/build/lib/libssl.a" "$OUT/$ABI/lib/" 2>/dev/null || true
+cp -f "$WORK/boringssl/build/lib/libcrypto.a" "$OUT/$ABI/lib/" 2>/dev/null || true
 
-"$AR" rcs "$OUT/$ABI/libcurl-impersonate.a" "$WORK/libcombined.a"
 
 # curl 头文件（JNI 编译需要 curl/curl.h）
 mkdir -p "$OUT/$ABI/include/curl"

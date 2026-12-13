@@ -31,10 +31,14 @@ target_compile_options(tlsfp PRIVATE -O2 -fvisibility=hidden -Wall)
 # 预编译的静态库目录（CI 生成，见 build_prebuilt.sh）
 set(TLSFP_PREBUILT "${CMAKE_CURRENT_SOURCE_DIR}/../jniPrebuilt/${ANDROID_ABI}")
 
-if(EXISTS "${TLSFP_PREBUILT}/libcurl-impersonate.a")
+if(EXISTS "${TLSFP_PREBUILT}/lib/libcurl-impersonate.a")
     target_include_directories(tlsfp PRIVATE "${TLSFP_PREBUILT}/include")
+    # 静态库分组链接（whole-archive 语义由静态库自带，不需要 --whole-archive）
     target_link_libraries(tlsfp
-        "${TLSFP_PREBUILT}/libcurl-impersonate.a"
+        "${TLSFP_PREBUILT}/lib/libcurl-impersonate.a"
+        "${TLSFP_PREBUILT}/lib/libnghttp2.a"
+        "${TLSFP_PREBUILT}/lib/libssl.a"
+        "${TLSFP_PREBUILT}/lib/libcrypto.a"
         log
         android
         z
