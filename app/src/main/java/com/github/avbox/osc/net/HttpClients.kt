@@ -502,6 +502,8 @@ object HttpClients {
 
         sharedPool?.let { builder.connectionPool(it) }
         sharedDispatcher?.let { builder.dispatcher(it) }
+        // 通用过盾：源站加浏览器验证（JS challenge + 通行 cookie）时自动 WebView 求解重试
+        builder.addInterceptor(ShieldBypass.interceptor())
         val okHttpClient = builder.build()
         // 加载并发：设置项生效，下限 10（对齐 515edad 的固定 10）
         okHttpClient.dispatcher.maxRequestsPerHost = playConnections().coerceAtLeast(10)

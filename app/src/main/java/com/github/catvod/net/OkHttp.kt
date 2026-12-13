@@ -60,6 +60,7 @@ class OkHttp {
                 val base = baseClientProvider?.invoke()
                 if (base != null) return base.newBuilder().dns(dns()).build().also { client = it }
                 val builder = OkHttpClient.Builder().dns(dns()).connectTimeout(TIMEOUT, TimeUnit.MILLISECONDS).readTimeout(TIMEOUT, TimeUnit.MILLISECONDS).writeTimeout(TIMEOUT, TimeUnit.MILLISECONDS)
+                builder.addInterceptor(com.github.avbox.osc.net.ShieldBypass.interceptor())
                 proxySelectorProvider?.invoke()?.let { builder.proxySelector(it) }
                 proxyAuthenticatorProvider?.invoke()?.let { builder.proxyAuthenticator(it) }
                 setOkHttpSsl(builder)
