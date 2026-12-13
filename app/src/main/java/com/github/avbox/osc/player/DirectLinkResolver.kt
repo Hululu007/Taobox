@@ -71,6 +71,99 @@ object DirectLinkResolver {
         return parseResult(result, sourceKey)
     }
 
+    /**
+     * 解析某集的**全部**候选地址。
+     *
+     * 源站常一次返回多条线路，且每次解析可能轮换到不同线路；
+     * 播放链路会自动换线路，而离线缓存原来只取第一条，
+     * 拿到连不通的线路就会直接下载失败。这里把候选全部给出，
+     * 由调用方逐条探测后挑第一条真正连得通的。
+     */
+    suspend fun resolveCandidates(
+        vod: VodInfo?,
+        playFlag: String? = null,
+        playIndex: Int = -1,
+        timeoutMs: Long = 15_000L,
+    ): List<Resolved> {
+        val info = vod ?: return emptyList()
+        val flag = playFlag ?: info.playFlag
+        val list = info.seriesMap?.get(flag) ?: return emptyList()
+        val idx = if (playIndex >= 0) playIndex else info.playIndex
+        val series = list.getOrNull(idx) ?: return emptyList()
+        val rawUrl = series.url?.takeIf { it.isNotBlank() } ?: return emptyList()
+        val sourceKey = info.sourceKey ?: return emptyList()
+
+        if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) {
+            val hdr = headersOf(sourceKey)
+            if (!looksLikeParsePage(rawUrl)) return listOf(Resolved(rawUrl, hdr))
+        }
+
+        val vm = SourceViewModel()
+        val progressKey = "$sourceKey|${info.id}|$flag|$idx"
+        val result = withTimeoutOrNull(timeoutMs) {
+            val job = scope.launch {
+                runCatching {
+                    vm.getPlay(sourceKey, flag, progressKey, rawUrl, null)
+                }.onFailure { AppLog.e("DirectLinkResolver", it) }
+            }
+            val json = runCatching { vm.playResult.flow.first() }.getOrNull()
+            job.cancel()
+            json
+        }
+        if (result == null) {
+            AppLog.i("DirectLinkResolver candidates timeout for ${info.name} / ${series.name}")
+            return emptyList()
+        }
+        return parseCandidates(result, sourceKey)
+    }
+
+    private fun parseCandidates(json: JSONObject, sourceKey: String): List<Resolved> {
+        val msg = json.optString("msg", "")
+        if (msg.isNotBlank()) {
+            AppLog.i("DirectLinkResolver source msg: $msg")
+            return emptyList()
+        }
+        if (json.optString("parse", "0") == "1") {
+            AppLog.i("DirectLinkResolver: source returned parse page, not direct link")
+            return emptyList()
+        }
+        val headers = HashMap<String, String>()
+        json.optJSONObject("header")?.let { obj ->
+            obj.keys().forEach { k -> headers[k] = obj.optString(k, "") }
+        }
+        if (headers.isEmpty()) headers.putAll(headersOf(sourceKey))
+
+        val urls = LinkedHashSet<String>()
+        val playUrl = json.optString("playUrl", "")
+        if (playUrl.isNotBlank()) urls.add(playUrl)
+        when (val raw = json.opt("url")) {
+            is JSONArray -> {
+                for (i in 0 until raw.length()) {
+                    val u = raw.optString(i, "")
+                    if (u.isNotBlank()) urls.add(u)
+                }
+            }
+            null -> Unit
+            else -> {
+                val s = raw.toString()
+                if (s.startsWith("[")) {
+                    val arr = runCatching { JSONArray(s) }.getOrNull()
+                    if (arr != null) {
+                        for (i in 0 until arr.length()) {
+                            val u = arr.optString(i, "")
+                            if (u.isNotBlank()) urls.add(u)
+                        }
+                    }
+                } else if (s.isNotBlank()) {
+                    urls.add(s)
+                }
+            }
+        }
+        return urls
+            .filter { it.startsWith("http://") || it.startsWith("https://") }
+            .map { Resolved(it, headers) }
+    }
+
     private fun parseResult(json: JSONObject, sourceKey: String): Resolved? {
         val msg = json.optString("msg", "")
         if (msg.isNotBlank()) {

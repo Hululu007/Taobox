@@ -1450,40 +1450,61 @@ class DetailViewModel : ViewModel(), TmdbPosterCache {
                     val series = list.getOrNull(idx) ?: return@async null
                     val epName = series.name ?: (idx + 1).toString()
                     semaphore.withPermit {
-                        // 单集解析加 45s 超时：spider 慢时 20s 太紧会全部超时
-                        val resolved = runCatching {
-                            kotlinx.coroutines.withTimeoutOrNull(45_000L) {
-                                com.github.avbox.osc.player.DirectLinkResolver.resolve(info, info.playFlag, idx)
+                        // 源站一次可能给多条线路，且每次解析会轮换到不同线路；
+                        // 播放链路会自动换线路，缓存原来只取第一条，拿到连不通的线路就必然下载失败。
+                        // 这里最多重新解析 3 次，逐条探测，取第一条真正连得通的。
+                        var chosen: com.github.avbox.osc.player.DirectLinkResolver.Resolved? = null
+                        var chosenProbe: com.github.avbox.osc.download.kernel.GhostProbe.Result? = null
+                        var fallback: com.github.avbox.osc.player.DirectLinkResolver.Resolved? = null
+                        for (attempt in 0 until 3) {
+                            // 单集解析加 45s 超时：spider 慢时 20s 太紧会全部超时
+                            val cands = runCatching {
+                                kotlinx.coroutines.withTimeoutOrNull(45_000L) {
+                                    com.github.avbox.osc.player.DirectLinkResolver.resolveCandidates(info, info.playFlag, idx)
+                                }
+                            }.getOrNull().orEmpty()
+                            if (cands.isEmpty()) continue
+                            if (fallback == null) fallback = cands.first()
+                            for (c in cands) {
+                                val p = com.github.avbox.osc.download.kernel.DownloadKernel.probe(c.url, c.headers)
+                                com.github.avbox.osc.util.DiagLog.i(
+                                    "CACHE",
+                                    "cache probe $name / $epName try=$attempt ok=${p.ok} size=${p.size} range=${p.supportsRange} proto=${p.protocol} err=${p.error} url=${c.url.take(60)}",
+                                )
+                                if (p.ok) {
+                                    chosen = c
+                                    chosenProbe = p
+                                    break
+                                }
                             }
-                        }.getOrNull()
+                            if (chosen != null) break
+                        }
+                        // 全部候选都探不通时仍入队第一条：探测可能比真实下载严格，
+                        // 保持原有行为不比现在差，由下载层自己再报错。
+                        val resolved = chosen ?: fallback
                         if (resolved == null) {
                             com.github.avbox.osc.util.DiagLog.i("CACHE", "cache resolve fail/timeout $name / $epName")
                             AppLog.i("echo-cache resolve failed/timeout: $name / $epName")
                             null
                         } else {
-                            // 解析出直链后走统一流程：探测（拿大小/断点支持）→ 入队下载
-                            val probe = com.github.avbox.osc.download.kernel.DownloadKernel.probe(resolved.url, resolved.headers)
-                            com.github.avbox.osc.util.DiagLog.i(
-                                "CACHE",
-                                "cache probe $name / $epName ok=${probe.ok} size=${probe.size} range=${probe.supportsRange} proto=${probe.protocol} err=${probe.error}",
-                            )
-                            if (probe.ok && probe.size > 0 && probe.supportsRange) {
+                            val probe = chosenProbe
+                            if (probe != null && probe.ok && probe.size > 0 && probe.supportsRange) {
                                 // 支持断点 → 启用 Ghost 内核（动态拆分+自动加速+.ghd断点）
                                 com.github.avbox.osc.download.kernel.GhostConfig.enabled = true
                                 // 首次启用时补齐内置身份预设（用户自己配的不覆盖）
                                 com.github.avbox.osc.download.kernel.GhostConfig.initDefaultIdentity()
                             }
                             val queued = OfflineStore.enqueue(name, epName, resolved.url, resolved.headers)
-                            if (queued.isNotEmpty() && probe.ok && probe.size > 0) {
+                            if (queued.isNotEmpty() && probe != null && probe.ok && probe.size > 0) {
                                 OfflineStore.updateProbeInfo(queued, probe.size, -1L)
                             }
                             // 自动测速：拿到直链后立刻测一下，用户在下载页就能看到真实速度
-                            if (queued.isNotEmpty() && probe.ok) {
+                            if (queued.isNotEmpty() && probe != null && probe.ok) {
                                 OfflineStore.probeAndSpeed(queued)
                             }
                             com.github.avbox.osc.util.DiagLog.i(
                                 "CACHE",
-                                "cache resolve ok $name / $epName url=${resolved.url.take(70)} queued=${queued.isNotEmpty()}",
+                                "cache resolve ok $name / $epName probed=${chosen != null} url=${resolved.url.take(70)} queued=${queued.isNotEmpty()}",
                             )
                             if (queued.isNotEmpty()) queued else null
                         }
