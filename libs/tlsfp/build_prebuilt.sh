@@ -114,7 +114,9 @@ echo "==> building nghttp2"
     CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS" 2>&1 | tail -30
   test -f Makefile || { echo "!! nghttp2 configure failed"; exit 1; }
   make -j"$(nproc)" 2>&1 | tail -30
-  make install 2>&1 | tail -10 )
+  make install 2>&1 | tail -10
+  # 确保头文件在（curl configure 需要 pkg-config 找 nghttp2）
+  ls "$WORK/nghttp2-installed/lib/pkgconfig/" 2>/dev/null || true )
 
 # ---------------------------------------------------------------- brotli
 BROTLI_VERSION="1.0.9"
@@ -139,10 +141,16 @@ echo "==> building brotli"
   ninja -j"$(nproc)" 2>&1 | tail -20
   # 只装静态库（共享库装到 /usr/local/lib 会权限拒绝，Android 只要 .a）
   DESTDIR="$WORK/brotli-dest" ninja install 2>&1 | tail -5 || true
-  # 无论 install 成没成，静态库都在 build/lib 里，直接用它
-  mkdir -p "$WORK/brotli-${BROTLI_VERSION}/build/installed/lib"
+  # 无论 install 成没成，静态库和头文件都在 build 里，直接用
+  mkdir -p "$WORK/brotli-${BROTLI_VERSION}/build/installed/lib" \
+           "$WORK/brotli-${BROTLI_VERSION}/build/installed/include"
   cp -f "$WORK/brotli-${BROTLI_VERSION}/build/lib/"libbrotli*.a \
         "$WORK/brotli-${BROTLI_VERSION}/build/installed/lib/" 2>/dev/null || true
+  cp -f "$WORK/brotli-${BROTLI_VERSION}/include/brotli/"*.h \
+        "$WORK/brotli-${BROTLI_VERSION}/build/installed/include/" 2>/dev/null || true
+  mkdir -p "$WORK/brotli-${BROTLI_VERSION}/build/installed/include/brotli"
+  cp -f "$WORK/brotli-${BROTLI_VERSION}/include/brotli/"*.h \
+        "$WORK/brotli-${BROTLI_VERSION}/build/installed/include/brotli/" 2>/dev/null || true
   ls "$WORK/brotli-${BROTLI_VERSION}/build/installed/lib/" )
 
 # ---------------------------------------------------------------- curl
