@@ -90,12 +90,19 @@ mkdir -p "$WORK/boringssl/build"
   test -f build.ninja || { echo "!! boringssl cmake failed"; exit 1; }
   ninja -j"$(nproc)" ssl crypto 2>&1 | tail -30 )
 
-# curl 需要这个目录结构
+# curl 需要这个目录结构（见 https://everything.curl.dev/source/build/tls/boringssl）
+# curl 的 --with-openssl 指向的目录必须有 include/ 和 lib/libssl.a + lib/libcrypto.a
 mkdir -p "$WORK/boringssl/build/lib"
-cp "$WORK/boringssl/build/libssl.a" "$WORK/boringssl/build/lib/libssl.a" 2>/dev/null || true
-cp "$WORK/boringssl/build/crypto/libcrypto.a" "$WORK/boringssl/build/lib/libcrypto.a" 2>/dev/null || \
-  cp "$WORK/boringssl/build/ssl/libssl.a" "$WORK/boringssl/build/lib/libssl.a" 2>/dev/null || true
+# BoringSSL 的实际产物位置（不同版本目录不同，两个都找）
+SSL_A="$(find "$WORK/boringssl/build" -name 'libssl.a' | head -n1)"
+CRYPTO_A="$(find "$WORK/boringssl/build" -name 'libcrypto.a' | head -n1)"
+if [ -z "$SSL_A" ] || [ -z "$CRYPTO_A" ]; then
+  echo "!! boringssl libs not found:"; find "$WORK/boringssl/build" -name '*.a' | head -10; exit 1
+fi
+cp "$SSL_A" "$WORK/boringssl/build/lib/libssl.a"
+cp "$CRYPTO_A" "$WORK/boringssl/build/lib/libcrypto.a"
 cp -R "$WORK/boringssl/include" "$WORK/boringssl/build/include" 2>/dev/null || true
+ls "$WORK/boringssl/build/lib/"
 
 # ---------------------------------------------------------------- nghttp2
 NGHTTP2_VERSION="nghttp2-1.56.0"
@@ -148,6 +155,7 @@ echo "==> building curl"
     --with-nghttp2="$WORK/nghttp2-installed" \
     --without-brotli \
     --with-openssl="$WORK/boringssl/build" \
+    --with-openssl-opt="-I$WORK/boringssl/build/include" \
     --without-libpsl --without-libidn2 --without-zlib \
     --without-libssh2 \
     --disable-ldap --disable-ldaps \
