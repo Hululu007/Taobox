@@ -25,6 +25,11 @@ object TlsFingerprint {
         fun onData(chunk: ByteArray)
     }
 
+    /** 回调：响应头到达（key=小写头名）。 */
+    fun interface HeaderSink {
+        fun onHeader(name: String, value: String)
+    }
+
     /** 结果。 */
     data class Result(
         val status: Int,
@@ -45,6 +50,7 @@ object TlsFingerprint {
     private class Callback : TlsFingerprint.DataSink {
         @Volatile var error: String? = null
         val chunks = java.io.ByteArrayOutputStream()
+        @Volatile val headers = LinkedHashMap<String, String>()
 
         override fun onData(chunk: ByteArray) {
             synchronized(chunks) { chunks.write(chunk) }
@@ -54,9 +60,23 @@ object TlsFingerprint {
             error = msg
         }
 
+        /** native 回调：响应头 */
+        fun onHeader(name: String, value: String) {
+            synchronized(headers) {
+                if (name.equals("content-range", ignoreCase = true) ||
+                    name.equals("content-length", ignoreCase = true) ||
+                    name.equals("accept-ranges", ignoreCase = true) ||
+                    name.equals("content-type", ignoreCase = true)
+                ) {
+                    headers[name.lowercase()] = value
+                }
+            }
+        }
+
         fun reset() {
             error = null
             synchronized(chunks) { chunks.reset() }
+            synchronized(headers) { headers.clear() }
         }
     }
 
@@ -103,10 +123,11 @@ object TlsFingerprint {
         }
         val err = callback.error
         val body = synchronized(callback.chunks) { callback.chunks.toByteArray() }
+        val hdrs = synchronized(callback.headers) { LinkedHashMap(callback.headers) }
         if (status < 0) {
-            return Result(-1, emptyMap(), body, err ?: "请求失败")
+            return Result(-1, hdrs, body, err ?: "请求失败")
         }
-        return Result(status, emptyMap(), body, err)
+        return Result(status.toInt(), hdrs, body, err)
     }
 
     /** 探测（只要响应头，取 Range 0-0 拿总长）。 */

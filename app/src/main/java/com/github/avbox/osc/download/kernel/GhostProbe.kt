@@ -219,7 +219,7 @@ object GhostProbe {
             if (!r.ok) {
                 null
             } else {
-                Triple(r.status, emptyMap(), url)
+                Triple(r.status, r.headers, url)
             }
         }.getOrNull()
     }

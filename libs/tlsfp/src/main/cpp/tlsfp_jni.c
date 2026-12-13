@@ -31,6 +31,7 @@ typedef struct {
     jclass clazz;
     jmethodID onData;
     jmethodID onError;
+    jmethodID onHeader;
     jobject obj;
 } JavaCallbacks;
 
@@ -80,8 +81,27 @@ static void jni_on_data(const unsigned char *data, size_t len) {
     if (attached) (*g_cb.vm)->DetachCurrentThread(g_cb.vm);
 }
 
-static void jni_on_error(const char *msg) {
-    if (!g_cb.vm || !g_cb.obj || !g_cb.onError) return;
+/* JNI 桥：把响应头转发给 Java */
+static void jni_on_header(const char *name, const char *value) {
+    if (!g_cb.vm || !g_cb.obj || !g_cb.onHeader) return;
+    JNIEnv *env = NULL;
+    bool attached = false;
+    int r = (*g_cb.vm)->GetEnv(g_cb.vm, (void **) &env, JNI_VERSION_1_6);
+    if (r == JNI_EDETACHED) {
+        if ((*g_cb.vm)->AttachCurrentThread(g_cb.vm, &env, NULL) != JNI_OK) return;
+        attached = true;
+    }
+    jstring jn = (*env)->NewStringUTF(env, name ? name : "");
+    jstring jv = (*env)->NewStringUTF(env, value ? value : "");
+    if (jn && jv) {
+        (*env)->CallVoidMethod(env, g_cb.obj, g_cb.onHeader, jn, jv);
+    }
+    if (jn) (*env)->DeleteLocalRef(env, jn);
+    if (jv) (*env)->DeleteLocalRef(env, jv);
+    if (attached) (*g_cb.vm)->DetachCurrentThread(g_cb.vm);
+}
+
+static void jni_on_error(const char *msg) {    if (!g_cb.vm || !g_cb.obj || !g_cb.onError) return;
     JNIEnv *env = NULL;
     bool attached = false;
     int r = (*g_cb.vm)->GetEnv(g_cb.vm, (void **) &env, JNI_VERSION_1_6);
@@ -93,6 +113,30 @@ static void jni_on_error(const char *msg) {
     (*env)->CallVoidMethod(env, g_cb.obj, g_cb.onError, jmsg);
     if (jmsg) (*env)->DeleteLocalRef(env, jmsg);
     if (attached) (*g_cb.vm)->DetachCurrentThread(g_cb.vm);
+}
+
+/* curl header 回调：把响应头转发给 Java */
+static size_t header_cb(char *buffer, size_t size, size_t nitems, void *userdata) {
+    size_t total = size * nitems;
+    /* 只取 "Name: value" 形式 */
+    char *sep = strchr(buffer, ':');
+    if (sep) {
+        *sep = '\0';
+        const char *name = buffer;
+        const char *value = sep + 1;
+        while (*value == ' ' || *value == '\t') value++;
+        char vbuf[1024];
+        size_t vlen = strlen(value);
+        while (vlen > 0 && (value[vlen - 1] == '\r' || value[vlen - 1] == '\n' ||
+                           value[vlen - 1] == ' ' || value[vlen - 1] == '\t')) {
+            vlen--;
+        }
+        if (vlen >= sizeof(vbuf)) vlen = sizeof(vbuf) - 1;
+        memcpy(vbuf, value, vlen);
+        vbuf[vlen] = '\0';
+        jni_on_header(name, vbuf);
+    }
+    return total;
 }
 
 /* 带 Chrome 指纹的 curl easy 设置 */
@@ -144,6 +188,7 @@ Java_com_github_avbox_osc_tlsfp_TlsFingerprint_nativeInit(JNIEnv *env, jclass cl
     g_cb.obj = (*env)->NewGlobalRef(env, callback);
     g_cb.onData = (*env)->GetMethodID(env, g_cb.clazz, "onData", "([B)V");
     g_cb.onError = (*env)->GetMethodID(env, g_cb.clazz, "onError", "(Ljava/lang/String;)V");
+    g_cb.onHeader = (*env)->GetMethodID(env, g_cb.clazz, "onHeader", "(Ljava/lang/String;Ljava/lang/String;)V");
     if (!g_cb.onData || !g_cb.onError) {
         jni_on_error("callback method not found");
         return JNI_FALSE;
@@ -182,6 +227,8 @@ Java_com_github_avbox_osc_tlsfp_TlsFingerprint_nativeGet(
     curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 10L);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write_cb);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, NULL);
+    curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, header_cb);
+    curl_easy_setopt(curl, CURLOPT_HEADERDATA, NULL);
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 20L);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, 120L);
