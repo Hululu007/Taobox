@@ -33,6 +33,7 @@ import com.github.avbox.osc.ui.components.SettingsCard
 import com.github.avbox.osc.ui.components.SettingsCardPosition
 import com.github.avbox.osc.ui.components.SettingsGroup
 import com.github.avbox.osc.ui.components.SettingsOptionMenuRow
+import com.github.avbox.osc.ui.components.SettingsOptionRow
 import com.github.avbox.osc.ui.components.SettingsRow
 import com.github.avbox.osc.ui.components.SettingsSliderRow
 import com.github.avbox.osc.ui.components.SettingsSwitchRow
@@ -88,6 +89,12 @@ fun PreferenceSettingsScreen(onNavigateBack: () -> Unit) {
                 com.github.avbox.osc.util.KV.get(com.github.avbox.osc.util.KVKeys.PLAY_CONNECTIONS, com.github.avbox.osc.util.KVKeys.PLAY_CONNECTIONS_DEFAULT),
                 16, 32, 4,
             ),
+        )
+    }
+    // 直链下载内核：fm = 仅原内核；auto = Ghost 新内核先试，失败自动回退原内核
+    var downloadEngineMode by remember {
+        mutableStateOf(
+            com.github.avbox.osc.util.KV.get(com.github.avbox.osc.util.KVKeys.DOWNLOAD_ENGINE, com.github.avbox.osc.util.KVKeys.DOWNLOAD_ENGINE_DEFAULT),
         )
     }
     var danmuApiDialog by remember { mutableStateOf(false) }
@@ -509,6 +516,25 @@ fun PreferenceSettingsScreen(onNavigateBack: () -> Unit) {
                             if (sliderDownloadThreads != com.github.avbox.osc.util.KV.get(com.github.avbox.osc.util.KVKeys.DOWNLOAD_THREADS, com.github.avbox.osc.util.KVKeys.DOWNLOAD_THREADS_DEFAULT)) {
                                 com.github.avbox.osc.util.KV.put(com.github.avbox.osc.util.KVKeys.DOWNLOAD_THREADS, sliderDownloadThreads)
                             }
+                        },
+                    )
+                }
+                SettingsCard(SettingsCardPosition.MIDDLE) {
+                    val engineFm = downloadEngineMode == "fm"
+                    SettingsOptionRow(
+                        title = stringResource(R.string.settings_download_engine_fm),
+                        selected = engineFm,
+                        onClick = {
+                            downloadEngineMode = "fm"
+                            com.github.avbox.osc.util.KV.put(com.github.avbox.osc.util.KVKeys.DOWNLOAD_ENGINE, "fm")
+                        },
+                    )
+                    SettingsOptionRow(
+                        title = stringResource(R.string.settings_download_engine_ghost),
+                        selected = !engineFm,
+                        onClick = {
+                            downloadEngineMode = "auto"
+                            com.github.avbox.osc.util.KV.put(com.github.avbox.osc.util.KVKeys.DOWNLOAD_ENGINE, "auto")
                         },
                     )
                 }

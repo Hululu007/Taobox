@@ -3,6 +3,8 @@ package com.github.avbox.osc.download
 import android.content.Context
 import com.github.avbox.osc.bean.VodInfo
 import com.github.avbox.osc.util.AppLog
+import com.github.avbox.osc.download.engine.Engines
+import com.github.avbox.osc.download.engine.HlsEngine
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.CoroutineScope
@@ -275,7 +277,7 @@ object OfflineStore {
                 return key
             }
         }
-        val hls = HlsDownloader(headers)
+        val hls = Engines.hls(headers)
         val fileName = if (hls.isHls(url)) "$key.ts" else guessFileName(key, url)
         d.put(
             DownloadTask(
@@ -343,7 +345,7 @@ object OfflineStore {
         )
         // 页面按钮/进度条依赖 RUNNING 状态：aria2、HLS、分片三条路径都从这里标
         d.markExternalRunning(source.key)
-        val hls = HlsDownloader(source.headers)
+        val hls = Engines.hls(source.headers)
         // 扩展名不可信：先看 URL，再实际探测内容是不是 m3u8
         val treatAsHls = hls.isHls(source.url) ||
             runCatching { hls.probeIsPlaylist(source.url) }.getOrDefault(false)
@@ -366,7 +368,7 @@ object OfflineStore {
         }
     }
 
-    private suspend fun downloadHls(d: SegmentedDownloader, task: DownloadTask, hls: HlsDownloader) {
+    private suspend fun downloadHls(d: SegmentedDownloader, task: DownloadTask, hls: HlsEngine) {
         val dir = d.taskDir(task.key)
         dir.mkdirs()
         d.beginExternal(task.key)

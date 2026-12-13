@@ -214,78 +214,46 @@ class SegmentedDownloader(
         dir.mkdirs()
         // （守卫已在 run() 处理，此处不会再有 RUNNING 残留路径）
         val target = File(dir, task.fileName)
-        val signal = android.os.CancellationSignal()
-        // 监视 stop/cancel：置位即取消 FmDownload（它会保存分片元数据，下次续传）。
-        // 用普通 Thread 而非 launch：这里没有 CoroutineScope，裸 launch 编译不过。
-        // done 标志让 watcher 在正常完成后自行退出，不留悬挂线程。
-        val done = java.util.concurrent.atomic.AtomicBoolean(false)
-        val watcher = Thread {
-            while (!done.get() && !stop.get() && !cancel.get()) {
-                try {
-                    Thread.sleep(200)
-                } catch (_: InterruptedException) {
-                    break
-                }
-            }
-            if (stop.get() || cancel.get()) {
-                // 区分本地取消与服务器 RST_STREAM(CANCEL)：这条日志出现=本机置位了 stop/cancel
-                com.github.avbox.osc.util.DiagLog.i(
-                    "CACHE",
-                    "watcher local-stop ${task.episodeName} stop=${stop.get()} cancel=${cancel.get()}",
-                )
-                signal.cancel()
-            }
-        }
-        watcher.isDaemon = true
-        watcher.start()
-        com.github.avbox.osc.util.DiagLog.i("CACHE", "fm direct start url=${task.url.take(80)} threads=$threadCount")
+        com.github.avbox.osc.util.DiagLog.i("CACHE", "direct start url=${task.url.take(80)} threads=$threadCount")
         try {
-            // finally done.set(true)：失败/重试路径也退出 watcher（旧实现泄漏轮询线程）
-            val dl = FmDownload(task.url, target)
-            dl.threads(threadCount)
-            dl.headers(task.headers)
-            val ok: File? = withContext(Dispatchers.IO) {
-                dl.get(signal, object : FmDownload.ProgressListener {
-                    var lastLogTs = 0L
-                    override fun onProgress(total: Long, bytes: Long, percent: Float) {
-                        val now = System.currentTimeMillis()
-                        // 每 2s 记一次速度+并发任务数：确认"达不到巅峰"是限速还是多任务分流
-                        if (now - lastLogTs > 2000) {
-                            lastLogTs = now
-                            com.github.avbox.osc.util.DiagLog.i(
-                                "CACHE",
-                                "fm progress ${task.episodeName} done=${bytes / 1e6}MB speed=${dl.getSpeed() / 1e6}MB/s threads=$threadCount",
-                            )
-                        }
-                        mutate(key) {
-                            it.copy(
-                                totalBytes = if (total > 0) total else it.totalBytes,
-                                doneBytes = bytes,
-                                speedBps = dl.getSpeed(),
-                            )
-                        }
+            // 引擎门面：ghost 先试（不适用/失败自动回退），fm 永远兜底——见 Engines。
+            // stop/cancel 判定与状态置位全部留在调度器，引擎只报告事实。
+            val r = com.github.avbox.osc.download.engine.Engines.runDirect(
+                url = task.url,
+                target = target,
+                headers = task.headers,
+                threads = threadCount,
+                onProgress = { doneBytes, total, speed ->
+                    mutate(key) {
+                        it.copy(
+                            totalBytes = if (total > 0) total else it.totalBytes,
+                            doneBytes = doneBytes,
+                            speedBps = speed,
+                        )
                     }
-                })
-            }
+                },
+                stopped = { stop.get() },
+                canceled = { cancel.get() },
+            )
             if (cancel.get()) {
                 mutate(key) { it.copy(state = TaskState.CANCELED, speedBps = 0) }
                 return TaskState.CANCELED
             } else if (stop.get()) {
                 mutate(key) { it.copy(state = TaskState.PAUSED, speedBps = 0) }
                 return TaskState.PAUSED
-            } else if (ok != null && ok.exists()) {
-                mutate(key) { it.copy(state = TaskState.DONE, doneBytes = ok.length(), totalBytes = ok.length(), speedBps = 0) }
+            } else if (r.ok && r.file?.exists() == true) {
+                mutate(key) { it.copy(state = TaskState.DONE, doneBytes = r.total, totalBytes = r.total, speedBps = 0) }
                 File(dir, COMPLETE_FLAG).writeText(task.url)
                 return TaskState.DONE
             } else {
-                mutate(key) { it.copy(state = TaskState.FAILED, error = "download produced no file") }
+                mutate(key) { it.copy(state = TaskState.FAILED, error = r.error ?: "download produced no file") }
                 return TaskState.FAILED
             }
         } catch (t: Throwable) {
             AppLog.e("FmDownload", t)
             com.github.avbox.osc.util.DiagLog.i(
                 "CACHE",
-                "fm direct error ${task.episodeName} stop=${stop.get()} cancel=${cancel.get()} done=${done.get()} msg=${t.message?.take(60)}",
+                "fm direct error ${task.episodeName} stop=${stop.get()} cancel=${cancel.get()} msg=${t.message?.take(60)}",
             )
             com.github.avbox.osc.util.DiagLog.e("CACHE", "fm direct error ${task.episodeName}", t)
             // 限并发的 CDN 会掐多连接（StreamReset/CANCEL/连接重置）：并发失败时
@@ -351,8 +319,6 @@ class SegmentedDownloader(
                 mutate(key) { it.copy(state = TaskState.FAILED, error = t.message ?: t.javaClass.simpleName) }
                 return TaskState.FAILED
             }
-        } finally {
-            done.set(true)
         }
     }
 
@@ -367,55 +333,36 @@ class SegmentedDownloader(
         val dir = taskDir(key)
         dir.mkdirs()
         val target = File(dir, task.fileName)
-        val signal = android.os.CancellationSignal()
-        val done = java.util.concurrent.atomic.AtomicBoolean(false)
-        val watcher = Thread {
-            while (!done.get() && !stop.get() && !cancel.get()) {
-                try { Thread.sleep(200) } catch (_: InterruptedException) { break }
-            }
-            if (stop.get() || cancel.get()) signal.cancel()
-        }
-        watcher.isDaemon = true
-        watcher.start()
         try {
-            val dl = FmDownload(task.url, target)
-            dl.threads(threads)
-            dl.headers(task.headers)
-            val ok: File? = withContext(Dispatchers.IO) {
-                dl.get(signal, object : FmDownload.ProgressListener {
-                    var lastLogTs = 0L
-                    override fun onProgress(total: Long, bytes: Long, percent: Float) {
-                        val now = System.currentTimeMillis()
-                        // 每 2s 记一次速度+并发任务数：确认"达不到巅峰"是限速还是多任务分流
-                        if (now - lastLogTs > 2000) {
-                            lastLogTs = now
-                            com.github.avbox.osc.util.DiagLog.i(
-                                "CACHE",
-                                "fm progress ${task.episodeName} done=${bytes / 1e6}MB speed=${dl.getSpeed() / 1e6}MB/s threads=$threadCount",
-                            )
-                        }
-                        mutate(key) {
-                            it.copy(
-                                totalBytes = if (total > 0) total else it.totalBytes,
-                                doneBytes = bytes,
-                                speedBps = dl.getSpeed(),
-                            )
-                        }
+            val r = com.github.avbox.osc.download.engine.Engines.runDirect(
+                url = task.url,
+                target = target,
+                headers = task.headers,
+                threads = threads,
+                onProgress = { doneBytes, total, speed ->
+                    mutate(key) {
+                        it.copy(
+                            totalBytes = if (total > 0) total else it.totalBytes,
+                            doneBytes = doneBytes,
+                            speedBps = speed,
+                        )
                     }
-                })
-            }
+                },
+                stopped = { stop.get() },
+                canceled = { cancel.get() },
+            )
             if (cancel.get()) {
                 mutate(key) { it.copy(state = TaskState.CANCELED, speedBps = 0) }
                 return TaskState.CANCELED
             } else if (stop.get()) {
                 mutate(key) { it.copy(state = TaskState.PAUSED, speedBps = 0) }
                 return TaskState.PAUSED
-            } else if (ok != null && ok.exists()) {
-                mutate(key) { it.copy(state = TaskState.DONE, doneBytes = ok.length(), totalBytes = ok.length(), speedBps = 0) }
+            } else if (r.ok && r.file?.exists() == true) {
+                mutate(key) { it.copy(state = TaskState.DONE, doneBytes = r.total, totalBytes = r.total, speedBps = 0) }
                 File(dir, COMPLETE_FLAG).writeText(task.url)
                 return TaskState.DONE
             } else {
-                mutate(key) { it.copy(state = TaskState.FAILED, error = "download produced no file") }
+                mutate(key) { it.copy(state = TaskState.FAILED, error = r.error ?: "download produced no file") }
                 return TaskState.FAILED
             }
         } catch (t: Throwable) {
@@ -431,8 +378,6 @@ class SegmentedDownloader(
                 mutate(key) { it.copy(state = TaskState.FAILED, error = t.message ?: t.javaClass.simpleName) }
                 return TaskState.FAILED
             }
-        } finally {
-            done.set(true)
         }
     }
 
