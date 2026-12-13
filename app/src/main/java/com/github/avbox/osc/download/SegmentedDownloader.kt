@@ -29,6 +29,15 @@ data class DownloadTask(
     /** 探测到的文件大小（-1 未知）。 */
     val probedSize: Long = -1L,
     val createdAt: Long = System.currentTimeMillis(),
+    /**
+     * 解析上下文：任务里的 url 常带一次性签名（如 auth_key），过期后清单会 403。
+     * 存下源站定位信息，续传时重新过 playerContent 刷新地址，避免任务永久卡死。
+     */
+    val sourceKey: String? = null,
+    val vodId: String? = null,
+    val playFlag: String? = null,
+    val playIndex: Int = -1,
+    val seriesRawUrl: String? = null,
 ) {
     val progress: Float
         get() = if (totalBytes <= 0L) 0f else (doneBytes.toDouble() / totalBytes).toFloat().coerceIn(0f, 1f)
@@ -71,6 +80,13 @@ class SegmentedDownloader(
     }
 
     fun snapshot(): List<DownloadTask> = tasks.values.sortedByDescending { it.createdAt }
+
+    /** 续传时刷新任务的下载地址（原地址带的一次性签名可能已过期）。 */
+    fun updateTaskUrl(key: String, url: String) {
+        val old = tasks[key] ?: return
+        tasks[key] = old.copy(url = url)
+        publish()
+    }
 
     fun taskOf(key: String): DownloadTask? = tasks[key]
 

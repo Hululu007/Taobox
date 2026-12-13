@@ -221,7 +221,17 @@ object OfflineStore {
         return HlsDownloader.fingerprint(raw).take(24)
     }
 
-    fun enqueue(vodName: String, episodeName: String, rawUrl: String, headers: Map<String, String>): String {
+    fun enqueue(
+        vodName: String,
+        episodeName: String,
+        rawUrl: String,
+        headers: Map<String, String>,
+        sourceKey: String? = null,
+        vodId: String? = null,
+        playFlag: String? = null,
+        playIndex: Int = -1,
+        seriesRawUrl: String? = null,
+    ): String {
         // 优先用播放链路解析出的真实地址，NBY- 之类推送码直接下载必失败
         // 播放器的解析地址是一次性签名链接，拿来缓存会拿到失效页面，必须用自己的解析结果
         val resolvedUrl = rawUrl
@@ -260,6 +270,11 @@ object OfflineStore {
                     url = url,
                     headers = headers,
                     fileName = existing.fileName,
+                    sourceKey = sourceKey ?: existing.sourceKey,
+                    vodId = vodId ?: existing.vodId,
+                    playFlag = playFlag ?: existing.playFlag,
+                    playIndex = if (playIndex >= 0) playIndex else existing.playIndex,
+                    seriesRawUrl = seriesRawUrl ?: existing.seriesRawUrl,
                 ),
             )
             _tasks.value = d.snapshot()
@@ -288,6 +303,11 @@ object OfflineStore {
                 url = url,
                 headers = headers,
                 fileName = fileName,
+                sourceKey = sourceKey,
+                vodId = vodId,
+                playFlag = playFlag,
+                playIndex = playIndex,
+                seriesRawUrl = seriesRawUrl,
             ),
         )
         _tasks.value = d.snapshot()
@@ -374,6 +394,41 @@ object OfflineStore {
         }
     }
 
+    /**
+     * 用任务保存的源站定位信息重新解析地址。
+     * 任务里的 url 常带一次性签名，过期后无法直接续传；这里构造一个只含该集的
+     * 轻量 VodInfo，走与缓存入队完全相同的解析+探测流程，返回第一个探测通过的地址。
+     */
+    private suspend fun refreshTaskUrl(task: DownloadTask): String? {
+        val sourceKey = task.sourceKey ?: return null
+        val flag = task.playFlag ?: return null
+        val idx = if (task.playIndex >= 0) task.playIndex else 0
+        val rawUrl = task.seriesRawUrl ?: return null
+        val vod = com.github.avbox.osc.bean.VodInfo(
+            id = task.vodId,
+            name = task.vodName,
+            playFlag = flag,
+            playIndex = idx,
+            sourceKey = sourceKey,
+            seriesMap = linkedMapOf(
+                flag to mutableListOf(
+                    com.github.avbox.osc.bean.VodInfo.VodSeries(task.episodeName, rawUrl),
+                ),
+            ),
+        )
+        val cands = runCatching {
+            kotlinx.coroutines.withTimeoutOrNull(30_000L) {
+                com.github.avbox.osc.player.DirectLinkResolver.resolveCandidates(vod, flag, idx)
+            }
+        }.getOrNull().orEmpty()
+        val ok = cands.firstOrNull {
+            runCatching {
+                com.github.avbox.osc.download.kernel.DownloadKernel.probe(it.url, it.headers)
+            }.getOrNull()?.ok == true
+        }
+        return (ok ?: cands.firstOrNull())?.url
+    }
+
     private suspend fun downloadHls(d: SegmentedDownloader, task: DownloadTask, hls: HlsDownloader) {
         val dir = d.taskDir(task.key)
         dir.mkdirs()
@@ -383,7 +438,21 @@ object OfflineStore {
         var hlsSkipped = 0
         try {
             com.github.avbox.osc.util.DiagLog.i("CACHE", "hls parse start ${task.episodeName}")
-            val playlist = hls.parse(task.url)
+            val playlist = try {
+                hls.parse(task.url)
+            } catch (t: Throwable) {
+                // 任务里存的地址常带一次性签名（auth_key 等），过期后清单直接 403。
+                // 用任务保存的源站定位信息重新过 playerContent 拿新地址，别让任务永久卡死。
+                val fresh = refreshTaskUrl(task)
+                if (fresh != null) {
+                    com.github.avbox.osc.util.DiagLog.i(
+                        "CACHE",
+                        "hls refresh url ${task.episodeName} -> ${fresh.take(70)}（原地址失效）",
+                    )
+                    d.updateTaskUrl(task.key, fresh)
+                    hls.parse(fresh)
+                } else throw t
+            }
             // 视频总大小：分片采样 + 时长码率估算，开始下载前就显示总量
             val estimate = hls.probeVideoTotalBytes(playlist)
             if (estimate > 0) d.setExternalTotal(task.key, estimate)

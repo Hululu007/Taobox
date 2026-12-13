@@ -26,6 +26,8 @@ object DirectLinkResolver {
     data class Resolved(
         val url: String,
         val headers: Map<String, String>,
+        /** 该地址来自哪条线路（跨线路选线时记录，供任务续传时重新解析用）。 */
+        val flag: String? = null,
     )
 
     /**
@@ -82,7 +84,7 @@ object DirectLinkResolver {
             AppLog.i("DirectLinkResolver candidates timeout for ${info.name} / ${series.name}")
             emptyList()
         } else {
-            parseCandidates(result, sourceKey)
+            parseCandidates(result, sourceKey, flag)
         }
         if (cands.isNotEmpty()) return cands
         // 源站明确说这是解析页/报错时不回退原始地址，避免下到解析页
@@ -97,12 +99,12 @@ object DirectLinkResolver {
             return rawUrl.split("|")
                 .map { it.trim() }
                 .filter { it.startsWith("http://") || it.startsWith("https://") }
-                .map { Resolved(it, hdr) }
+                .map { Resolved(it, hdr, flag) }
         }
         return emptyList()
     }
 
-    private fun parseCandidates(json: JSONObject, sourceKey: String): List<Resolved> {
+    private fun parseCandidates(json: JSONObject, sourceKey: String, flag: String?): List<Resolved> {
         val msg = json.optString("msg", "")
         if (msg.isNotBlank()) {
             AppLog.i("DirectLinkResolver source msg: $msg")
@@ -162,7 +164,7 @@ object DirectLinkResolver {
         }
         return urls
             .filter { it.startsWith("http://") || it.startsWith("https://") }
-            .map { Resolved(it, headers) }
+            .map { Resolved(it, headers, flag) }
     }
 
     private fun headersOf(sourceKey: String?): Map<String, String> =

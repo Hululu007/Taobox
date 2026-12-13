@@ -1457,6 +1457,7 @@ class DetailViewModel : ViewModel(), TmdbPosterCache {
                         var chosen: com.github.avbox.osc.player.DirectLinkResolver.Resolved? = null
                         var chosenProbe: com.github.avbox.osc.download.kernel.GhostProbe.Result? = null
                         var fallback: com.github.avbox.osc.player.DirectLinkResolver.Resolved? = null
+                        var chosenIdx = -1
                         // 线路顺序：当前线路优先，其余线路按播放链路的顺序（播放失败时就是这么换线的）
                         val currentSeries = list.getOrNull(idx)
                         val orderedFlags = ArrayList<String>()
@@ -1493,6 +1494,7 @@ class DetailViewModel : ViewModel(), TmdbPosterCache {
                                         if (p.ok) {
                                             chosen = c
                                             chosenProbe = p
+                                            chosenIdx = tIdx
                                             break
                                         }
                                     }
@@ -1513,7 +1515,7 @@ class DetailViewModel : ViewModel(), TmdbPosterCache {
                                     "cache probe $name / $epName played-url ok=${p?.ok} err=${p?.error} url=${played.take(60)}",
                                 )
                                 if (p != null && p.ok) {
-                                    chosen = com.github.avbox.osc.player.DirectLinkResolver.Resolved(played, headers)
+                                    chosen = com.github.avbox.osc.player.DirectLinkResolver.Resolved(played, headers, info.playFlag)
                                     chosenProbe = p
                                 }
                             }
@@ -1533,7 +1535,17 @@ class DetailViewModel : ViewModel(), TmdbPosterCache {
                                 // 首次启用时补齐内置身份预设（用户自己配的不覆盖）
                                 com.github.avbox.osc.download.kernel.GhostConfig.initDefaultIdentity()
                             }
-                            val queued = OfflineStore.enqueue(name, epName, resolved.url, resolved.headers)
+                            val queued = OfflineStore.enqueue(
+                                name,
+                                epName,
+                                resolved.url,
+                                resolved.headers,
+                                sourceKey = info.sourceKey,
+                                vodId = info.id,
+                                playFlag = resolved.flag ?: info.playFlag,
+                                playIndex = if (chosen != null) chosenIdx else idx,
+                                seriesRawUrl = series.url,
+                            )
                             if (queued.isNotEmpty() && probe != null && probe.ok && probe.size > 0) {
                                 OfflineStore.updateProbeInfo(queued, probe.size, -1L)
                             }
