@@ -17,6 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+#include <stdbool.h>
 
 #if TLSFP_HAS_IMPERSONATE
 #include <curl/curl.h>
