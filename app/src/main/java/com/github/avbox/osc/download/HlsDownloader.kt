@@ -30,6 +30,10 @@ data class HlsPlaylist(
     val segments: List<HlsSegment>,
     val variants: List<HlsVariant>,
     val keyText: String?,
+    /** fMP4 初始化段（#EXT-X-MAP），fMP4 必须先有它否则文件解不出来。 */
+    val initUrl: String? = null,
+    /** init 段的备用地址（跳转前 base 解析的）。 */
+    val initAltUrl: String? = null,
 ) {
     /** 播放列表声明的总时长（#EXTINF 之和），用于估算总字节数。 */
     val totalDurationSec: Double get() = segments.sumOf { it.durationSec }
@@ -80,6 +84,9 @@ class HlsDownloader(
         var keyLine: String? = null
         var pendingKey: String? = null
         var pendingDuration = 0.0
+        // fMP4 的 init 段（#EXT-X-MAP）：fMP4 必须先有 init 段，否则合并出的文件解不出来
+        var initUri: String? = null
+        var initAltUri: String? = null
         var idx = 0
         lines.forEach { line ->
             when {
@@ -87,6 +94,13 @@ class HlsDownloader(
                     pendingDuration = line.removePrefix("#EXTINF:").substringBefore(',').trim().toDoubleOrNull() ?: 0.0
                 }
                 line.startsWith("#EXT-X-KEY") -> pendingKey = line
+                line.startsWith("#EXT-X-MAP") -> {
+                    val uri = Regex("URI=\"([^\"]+)\"").find(line)?.groupValues?.get(1)
+                    if (!uri.isNullOrBlank()) {
+                        initUri = absolute(base, uri)
+                        initAltUri = absolute(altBase, uri).takeIf { it != initUri && !uri.startsWith("http") }
+                    }
+                }
                 line.startsWith("#") -> Unit
                 else -> {
                     val primary = absolute(base, line)
@@ -100,7 +114,7 @@ class HlsDownloader(
         }
         if (segments.isEmpty()) error("no segments")
         keyLine = segments.firstOrNull { it.keyLine != null }?.keyLine
-        return HlsPlaylist(segments, variants, keyLine)
+        return HlsPlaylist(segments, variants, keyLine, initUri, initAltUri)
     }
 
     /** 预估总字节数：分片逐个探测（前 5 个采样），失败按已测平均估算。 */
@@ -198,6 +212,12 @@ class HlsDownloader(
             dnsPool.shutdown()
             dnsPool.awaitTermination(3, java.util.concurrent.TimeUnit.SECONDS)
         }
+        // fMP4：init 段（#EXT-X-MAP）必须写在最前面，否则文件解不出来
+        val initSegment: ByteArray? = playlist.initUrl?.let { u ->
+            runCatching { HttpFetch.bytes(u, headers) }.onFailure {
+                AppLog.e("Hls", it)
+            }.getOrNull()
+        }
         val completion = ExecutorCompletionService<Result>(workers)
         // 断点续传：状态文件格式 "分片数|首片URL指纹|已连续完成数"。
         // playlist 变化（分片数/首片不同）则视为不可续传，从头下。
@@ -237,6 +257,11 @@ class HlsDownloader(
         var lastProgressTs = 0L
         try {
         java.io.FileOutputStream(target, startIdx > 0).buffered().use { out ->
+            // fMP4 init 段：只在从头开始时写（续传时文件已有 init）
+            if (startIdx == 0 && initSegment != null) {
+                out.write(initSegment)
+                com.github.avbox.osc.util.DiagLog.i("CACHE", "hls init segment written ${initSegment.size}B")
+            }
             if (startIdx > 0) {
                 // append 模式从文件尾续写；总进度从已写入字节数起步
                 total.addAndGet(target.length())

@@ -42,6 +42,16 @@ class GhostDownloader(
     companion object {
         private const val TAG = "GhostDl"
         private const val BUFFER = 64 * 1024
+        /** 拆分点对齐边界（misterdownloadmanager ALIGN）。 */
+        private const val ALIGN_BYTES = 4096L
+        /** 小于此值的段不再拆分。 */
+        private const val MIN_SPLIT_BYTES = 8L * 1024 * 1024
+        /** 连接多久没开始收数据就可被抢占（毫秒）。 */
+        private const val PREEMPT_AFTER_MS = 3_000L
+        /** 静默超过这个时长才可能是卡死（毫秒）。 */
+        private const val STALL_AFTER_MS = 20_000L
+        /** 静默要超过历史最长停顿的多少倍才算卡死。 */
+        private const val STALL_GAPS = 4
     }
 
     /** 分片临时文件目录（挂在目标文件同级，便于清理）。 */
@@ -59,6 +69,18 @@ class GhostDownloader(
         @Volatile var position: Long = start
         @Volatile var done: Boolean = false
         @Volatile var failed: Boolean = false
+        /** 是否已经开始收到数据（用于判断"请求还在路上"）。 */
+        @Volatile var started: Boolean = false
+        /** 最近活动时间（毫秒）。 */
+        @Volatile var lastActivity: Long = System.currentTimeMillis()
+        /** 负责该段的连接 id。 */
+        @Volatile var workerId: Int = -1
+        /** 是否被抢占。 */
+        @Volatile var preempted: Boolean = false
+        /** 历史最长停顿（毫秒），用于区分"慢"与"卡死"。 */
+        @Volatile var longestGap: Long = 0L
+        /** 判定为卡死（而非网络抖动）。 */
+        @Volatile var stalled: Boolean = false
         val remaining: Long get() = (end - position + 1).coerceAtLeast(0L)
     }
 
@@ -296,13 +318,32 @@ class GhostDownloader(
         futures: ConcurrentHashMap<Int, Future<*>>,
     ) {
         if (units.size >= maxWorkers) return
-        // 找剩余最多、且还没完成的分片
+        val now = System.currentTimeMillis()
+
+        // 1) 抢占"还没开始收数据"的段：该连接请求还在路上，段留着白等
+        //    （misterdownloadmanager planner.rs 的 preempt 机制）
+        val preemptable = units.firstOrNull { u ->
+            !u.done && !u.started && u.workerId >= 0 && (now - u.lastActivity) >= PREEMPT_AFTER_MS
+        }
+        if (preemptable != null) {
+            val uid = unitIds.getAndIncrement()
+            val newUnit = Unit(uid, preemptable.start, preemptable.end, partFileOf(target, uid))
+            newUnit.workerId = preemptable.workerId
+            units.add(newUnit)
+            preemptable.preempted = true
+            preemptable.done = true
+            submit(pool, futures, newUnit, url, reqHeaders)
+            DiagLog.i(TAG, "preempt unit=${preemptable.id} -> new=$uid ${newUnit.start}-${newUnit.end}")
+            return
+        }
+
+        // 2) 拆分最大的剩余段
         val slowest = units.filter { !it.done }.maxByOrNull { it.remaining } ?: return
         val remaining = slowest.remaining
-        // 剩余太小不值得拆（会产生碎片），至少 8MB
-        if (remaining < 8L * 1024 * 1024) return
-        // 只拆一次为二，避免过度碎片化
-        val mid = slowest.position + remaining / 2
+        if (remaining < MIN_SPLIT_BYTES) return
+        // 拆分点向下对齐 4096（misterdownloadmanager ALIGN）：分片跨块部分 CDN 会拒绝
+        var mid = slowest.position + remaining / 2
+        mid = (mid / ALIGN_BYTES) * ALIGN_BYTES
         if (mid <= slowest.position || mid > slowest.end) return
 
         val oldEnd = slowest.end
@@ -311,7 +352,7 @@ class GhostDownloader(
         val newUnit = Unit(nid, mid, oldEnd, partFileOf(target, nid))
         units.add(newUnit)
         submit(pool, futures, newUnit, url, reqHeaders)
-        DiagLog.i(TAG, "splitSlowest unit=${slowest.id} ${slowest.start}-${slowest.end} + new=${newUnit.id} ${newUnit.start}-${newUnit.end}")
+        DiagLog.i(TAG, "splitSlowest unit=${slowest.id} ${slowest.start}-${slowest.end} + new=$nid ${newUnit.start}-${newUnit.end}")
     }
 
     /**
@@ -362,7 +403,25 @@ class GhostDownloader(
         failed.failed = false
         failed.done = false
         // 已有部分数据在临时文件里：从断点继续（append），不从头重下
-        submit(pool, futures, failed, url, reqHeaders, append = true)
+        // 卡死的段说明那段数据可能损坏 → 从头重下
+        val append = !failed.stalled
+        submit(pool, futures, failed, url, reqHeaders, append = append)
+    }
+
+    /**
+     * 判断某分片是否"卡死"（而不是慢）。
+     *
+     * 移植 misterdownloadmanager planner.rs 的判定：静默时间要超过该连接
+     * 自己历史最长停顿的 STALL_GAPS 倍才算卡死——慢但持续有数据的连接不会被误杀。
+     * 我们之前把"慢"当"失败"反复重连，表现为下载过程中频繁停顿。
+     */
+    private fun isTrulyStalled(unit: Unit, nowMs: Long): Boolean {
+        if (!unit.started) return false
+        val quietFor = nowMs - unit.lastActivity
+        if (quietFor < STALL_AFTER_MS) return false
+        // 没有历史停顿数据时用固定阈值；有了就按"历史最长停顿 × 4"判定
+        val threshold = if (unit.longestGap > 0) unit.longestGap * STALL_GAPS else STALL_AFTER_MS
+        return quietFor > threshold
     }
 
     /** 提交一个分片任务。 */
@@ -376,6 +435,7 @@ class GhostDownloader(
         append: Boolean = false,
     ) {
         futures[unit.id] = pool.submit {
+            unit.workerId = unit.id
             runCatching {
                 var request = okhttp3.Request.Builder().url(url)
                 reqHeaders.forEach { (k, v) -> request.header(k, v) }
@@ -417,8 +477,16 @@ class GhostDownloader(
                 if (!unit.done) {
                     unit.failed = true
                     unit.done = true
+                    // 区分"卡死"与"网络抖动"：卡死的段整段让给别人重下，
+                    // 抖动的段从断点续写（misterdownloadmanager take_stalled 的思路）
+                    val stalled = isTrulyStalled(unit, System.currentTimeMillis())
+                    unit.stalled = stalled
+                    if (stalled) {
+                        DiagLog.i(TAG, "unit ${unit.id} STALLED (gap=${unit.longestGap}ms): ${e.message}")
+                    } else {
+                        DiagLog.i(TAG, "unit ${unit.id} failed (retry from checkpoint): ${e.message}")
+                    }
                 }
-                DiagLog.i(TAG, "unit ${unit.id} failed: ${e.message}")
             }
         }
     }
@@ -452,6 +520,13 @@ class GhostDownloader(
                 raf.write(buf, 0, n)
                 unit.position += n.toLong()
                 received.addAndGet(n.toLong())
+                if (!unit.started) {
+                    unit.started = true
+                } else {
+                    val gap = System.currentTimeMillis() - unit.lastActivity
+                    if (gap > unit.longestGap) unit.longestGap = gap
+                }
+                unit.lastActivity = System.currentTimeMillis()
             }
         }
     }
@@ -532,6 +607,20 @@ class GhostDownloader(
             // HLS 分片也各写独立临时文件，最后顺序合并（避免并发 seek 抢锁导致停顿）
             val partFiles = java.util.concurrent.ConcurrentHashMap<Int, File>()
             try {
+                // fMP4：先下 init 段（#EXT-X-MAP），否则合并出的文件解不出来
+                val initUrl = playlist.initUrl
+                val initFile = File(target.parentFile, "${target.name}.init")
+                if (!initUrl.isNullOrBlank()) {
+                    runCatching {
+                        val initBytes = HttpFetchProbe.bytes(initUrl, headers)
+                        initFile.writeBytes(initBytes)
+                        received.addAndGet(initBytes.size.toLong())
+                        DiagLog.i(TAG, "hls init segment saved ${initBytes.size}B")
+                    }.onFailure {
+                        DiagLog.i(TAG, "hls init segment failed: ${it.message}")
+                        runCatching { initFile.delete() }
+                    }
+                }
                 hlsUnits.forEach { (seg, off) ->
                     val sid = idx.getAndIncrement()
                     val pf = File(target.parentFile, "${target.name}.hls$sid")
@@ -552,6 +641,16 @@ class GhostDownloader(
                 // 顺序合并分片 → 目标文件（按 sid 顺序 = 清单顺序）
                 target.outputStream().use { out ->
                     val buf = ByteArray(BUFFER)
+                    // fMP4：init 段必须在最前面
+                    if (initFile.exists()) {
+                        initFile.inputStream().use { input ->
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n == -1) break
+                                out.write(buf, 0, n)
+                            }
+                        }
+                    }
                     partFiles.keys.sorted().forEach { sid ->
                         val pf = partFiles[sid] ?: return@forEach
                         if (!pf.exists()) return@forEach
@@ -568,6 +667,7 @@ class GhostDownloader(
             } finally {
                 pool.shutdownNow()
                 partFiles.values.forEach { runCatching { it.delete() } }
+                runCatching { initFile.delete() }
             }
             DiagLog.i(TAG, "hls download ok received=${received.get()} total=$totalSize")
             Result(true, received.get(), totalSize, null)
