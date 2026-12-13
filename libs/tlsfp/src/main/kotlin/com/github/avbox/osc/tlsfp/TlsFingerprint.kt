@@ -50,7 +50,7 @@ object TlsFingerprint {
     private class Callback : TlsFingerprint.DataSink {
         @Volatile var error: String? = null
         val chunks = java.io.ByteArrayOutputStream()
-        @Volatile val headers = LinkedHashMap<String, String>()
+        @Volatile var headers: LinkedHashMap<String, String> = LinkedHashMap()
 
         override fun onData(chunk: ByteArray) {
             synchronized(chunks) { chunks.write(chunk) }
