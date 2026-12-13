@@ -184,4 +184,13 @@ if command -v llvm-ar >/dev/null 2>&1 || [ -x "$AR" ]; then
 fi
 
 "$AR" rcs "$OUT/$ABI/libcurl-impersonate.a" "$WORK/libcombined.a"
+
+# curl 头文件（JNI 编译需要 curl/curl.h）
+mkdir -p "$OUT/$ABI/include/curl"
+cp -f "$WORK/$CURL_VERSION/include/curl/"*.h "$OUT/$ABI/include/curl/" 2>/dev/null || true
+# BoringSSL 头文件（curl.h 需要 openssl 相关类型）
+mkdir -p "$OUT/$ABI/include"
+cp -f "$WORK/boringssl/include/openssl/"*.h "$OUT/$ABI/include/" 2>/dev/null || true
+
 echo "==> done: $OUT/$ABI/libcurl-impersonate.a ($(du -h "$OUT/$ABI/libcurl-impersonate.a" | cut -f1))"
+echo "==> headers: $(ls "$OUT/$ABI/include/curl/" 2>/dev/null | wc -l) curl headers, $(ls "$OUT/$ABI/include/"*.h 2>/dev/null | wc -l) openssl headers"

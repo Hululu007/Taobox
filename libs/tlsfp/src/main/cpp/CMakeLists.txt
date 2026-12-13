@@ -32,6 +32,7 @@ target_compile_options(tlsfp PRIVATE -O2 -fvisibility=hidden -Wall)
 set(TLSFP_PREBUILT "${CMAKE_CURRENT_SOURCE_DIR}/../jniPrebuilt/${ANDROID_ABI}")
 
 if(EXISTS "${TLSFP_PREBUILT}/libcurl-impersonate.a")
+    target_include_directories(tlsfp PRIVATE "${TLSFP_PREBUILT}/include")
     target_link_libraries(tlsfp
         "${TLSFP_PREBUILT}/libcurl-impersonate.a"
         log
