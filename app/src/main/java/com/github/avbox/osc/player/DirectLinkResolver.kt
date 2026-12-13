@@ -133,14 +133,14 @@ object DirectLinkResolver {
         }
         if (headers.isEmpty()) headers.putAll(headersOf(sourceKey))
 
-        val urls = LinkedHashSet<String>()
+        val rawUrls = ArrayList<String>()
         val playUrl = json.optString("playUrl", "")
-        if (playUrl.isNotBlank()) urls.add(playUrl)
+        if (playUrl.isNotBlank()) rawUrls.add(playUrl)
         when (val raw = json.opt("url")) {
             is JSONArray -> {
                 for (i in 0 until raw.length()) {
                     val u = raw.optString(i, "")
-                    if (u.isNotBlank()) urls.add(u)
+                    if (u.isNotBlank()) rawUrls.add(u)
                 }
             }
             null -> Unit
@@ -151,12 +151,21 @@ object DirectLinkResolver {
                     if (arr != null) {
                         for (i in 0 until arr.length()) {
                             val u = arr.optString(i, "")
-                            if (u.isNotBlank()) urls.add(u)
+                            if (u.isNotBlank()) rawUrls.add(u)
                         }
                     }
                 } else if (s.isNotBlank()) {
-                    urls.add(s)
+                    rawUrls.add(s)
                 }
+            }
+        }
+        // 源站常把多条线路用 "|" 拼成一个字符串（catvod 惯例），
+        // 直接拿拼接串去请求必然 403，必须拆成单条再逐条探测。
+        val urls = LinkedHashSet<String>()
+        rawUrls.forEach { s ->
+            s.split("|").forEach { part ->
+                val t = part.trim()
+                if (t.isNotBlank()) urls.add(t)
             }
         }
         return urls
