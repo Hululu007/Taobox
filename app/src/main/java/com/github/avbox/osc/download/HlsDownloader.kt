@@ -331,23 +331,11 @@ class HlsDownloader(
                     // 慢分片用 Range 拆两半并发（Ghost 的动态拆分思路，HLS 变通）：
                     // 一个被限速的分片就此变两个连接，慢源带宽利用率立刻上去。
                     // 拆分失败（不支持 Range/太小）自动退回整片下载。
-                    val future = completion.submit {
-                        val t0 = System.currentTimeMillis()
-                        val fast = fetchSegmentBytes(seg, keyCache)
-                        val elapsed = System.currentTimeMillis() - t0
-                        // 慢分片（超过 3 秒）→ 试拆分重下一次
-                        if (elapsed > SLOW_SEGMENT_MS) {
-                            val split = fetchSegmentSplit(seg, keyCache)
-                            if (split != null) {
-                                com.github.avbox.osc.util.DiagLog.i(
-                                    "CACHE",
-                                    "hls slow seg ${seg.index} ${elapsed}ms -> split ok ${split.data.size}B",
-                                )
-                                return@submit split
-                            }
-                        }
-                        fast
-                    }
+                    // 不做慢分片拆分：实测拆分会把一个请求变两个 Range 请求，
+                    // 而瓶颈是建连（connect 700ms~4s，IPv6 走不通导致），
+                    // 拆完每个半片还要各自建连 → 反而更慢。
+                    // 真正的提速是让 DNS 优先 IPv4（见 CachingDns.Ipv4First）。
+                    val future = completion.submit { fetchSegmentBytes(seg, keyCache) }
                     pending[submitted] = future
                     submitted++
                 }                // 只等下一个该写的分片（按序），其余在后台并发取。
@@ -412,44 +400,6 @@ class HlsDownloader(
     }
 
     private class Result(val data: ByteArray)
-
-    /**
-     * 用 Range 把一个慢分片拆成两半并发下（Ghost 对直链的做法，HLS 需要变通）。
-     *
-     * 原理：CDN 支持 Range 时，bytes=0-mid 和 bytes=mid-end 可以并发拉同一分片的两半，
-     * 一个被限速的分片就此变两个连接，慢源的带宽利用率立刻上去。
-     *
-     * @return 成功返回合并后的字节；不支持 Range 或失败返回 null（调用方退回整片下载）
-     */
-    private fun fetchSegmentSplit(
-        seg: HlsSegment,
-        keyCache: MutableMap<String, ByteArray>,
-    ): Result? {
-        // AES-128 分片不能拆（密文整体解密），这种情况直接放弃
-        if (seg.keyLine?.contains("AES-128", ignoreCase = true) == true) return null
-        val target = seg.url
-        val total = HttpFetch.contentLength(target, headers)
-        // 半片至少 256KB，太小的分片拆了没意义
-        if (total < 512L * 1024) return null
-        val mid = total / 2
-        val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
-        return try {
-            val f1 = pool.submit<ByteArray> { HttpFetch.bytesHlsRange(target, "bytes=0-${mid - 1}", headers) }
-            val f2 = pool.submit<ByteArray> { HttpFetch.bytesHlsRange(target, "bytes=$mid-${total - 1}", headers) }
-            val a = f1.get()
-            val b = f2.get()
-            // 服务端忽略 Range → 返回空 → 退回整片下载
-            if (a.isEmpty() || b.isEmpty()) return null
-            val merged = a + b
-            if (merged.size != total.toInt()) return null
-            Result(merged)
-        } catch (t: Throwable) {
-            AppLog.e("Hls", t)
-            null
-        } finally {
-            pool.shutdownNow()
-        }
-    }
 
     /** 取单个分片（含 AES-128 解密）。重试 5 次、退避 0.5s/1s/2s/4s 递增，尽量把暂时性失败救回来。 */
     private fun fetchSegmentBytes(seg: HlsSegment, keyCache: MutableMap<String, ByteArray>): Result {
@@ -523,8 +473,6 @@ class HlsDownloader(
 
     companion object {
         private const val MAX_VARIANT_DEPTH = 3
-        /** 分片下载超过这个毫秒数算"慢分片"，触发 Range 拆分（毫秒）。 */
-        private const val SLOW_SEGMENT_MS = 3_000L
         fun fingerprint(text: String): String {
             val md = MessageDigest.getInstance("MD5")
             return md.digest(text.toByteArray()).joinToString("") { "%02x".format(it) }

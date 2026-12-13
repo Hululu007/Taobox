@@ -74,6 +74,8 @@ object GhostProbe {
             // 复用 App 的代理规则，探测/测速与实际下载走同一链路
             .proxySelector(com.github.avbox.osc.net.HttpClients.proxySelector())
             .proxyAuthenticator(com.github.avbox.osc.net.HttpClients.proxyAuthenticator())
+            // DNS：IPv4 优先（IPv6 兜底），复用项目的 hosts 映射 + DoH 解析链
+            .dns(com.github.avbox.osc.net.CachingDns.Ipv4First(appDns()))
             .build()
     }
 
@@ -422,6 +424,10 @@ object GhostProbe {
         val last = path.substringAfterLast('/')
         return if (last.isNotBlank() && last.contains('.')) last else "video"
     }
+
+    /** 项目的 DNS 链（hosts 映射 + DoH），取不到时退回系统 DNS。 */
+    private fun appDns(): okhttp3.Dns =
+        (com.github.avbox.osc.net.HttpClients.itvClient()?.dns) ?: okhttp3.Dns.SYSTEM
 
     /** 取 host。 */
     private fun hostOf(url: String): String? = runCatching {

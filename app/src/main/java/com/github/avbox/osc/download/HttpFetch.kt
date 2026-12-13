@@ -29,10 +29,15 @@ object HttpFetch {
      * 有些源分片请求会无限挂起（不回数据也不断开，readTimeout 对慢速 drip 不触发），
      * 并发按序写盘时第一片卡住就整单 0B / 只下一个分片（实测症状）。
      * callTimeout 到点强制失败 → 上层重试，不无限卡。
+     *
+     * DNS 强制 IPv4：设备只有 IPv6 出口时，CDN 解析出的 IPv6（Cloudflare 的
+     * 2606:4700:3032::ac43:8136 等）走 IPv6 连不通 → 每分片 connect 几秒/超时，
+     * 表现为"下载极慢 + 频繁失败"。IPv4 直连是几毫秒级。
      */
     private val hlsClient by lazy {
         client.newBuilder()
             .callTimeout(90, TimeUnit.SECONDS)
+            .dns(com.github.avbox.osc.net.CachingDns.Ipv4First(client.dns))
             .build()
     }
 
