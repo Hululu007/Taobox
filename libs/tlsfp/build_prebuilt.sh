@@ -175,13 +175,20 @@ cp "$WORK/nghttp2-installed/lib/libnghttp2.a" "$WORK/" 2>/dev/null || true
 cp "$WORK/boringssl/build/ssl/libssl.a" "$WORK/" 2>/dev/null || true
 cp "$WORK/boringssl/build/crypto/libcrypto.a" "$WORK/" 2>/dev/null || true
 
-# 合并成一个静态库（简化链接）
-if command -v llvm-ar >/dev/null 2>&1 || [ -x "$AR" ]; then
-  rm -f "$WORK/libcombined.a"
-  "$AR" rcs "$WORK/libcombined.a" "$WORK/libcurl-impersonate.a" \
-    "$WORK/libnghttp2.a"     "$WORK/libssl.a" "$WORK/libcrypto.a" 2>/dev/null || \
-  cp "$WORK/libcurl-impersonate.a" "$WORK/libcombined.a"
-fi
+# 合并成一个静态库：必须解出各库的 .o 成员再统一打包。
+# 直接 ar rcs 嵌套 .a 会让链接器报 "archive member is neither ET_REL nor LLVM bitcode"。
+mkdir -p "$WORK/merge"
+rm -rf "$WORK/merge" && mkdir -p "$WORK/merge"
+for lib in "$WORK/libcurl-impersonate.a" "$WORK/libnghttp2.a" "$WORK/libssl.a" "$WORK/libcrypto.a"; do
+  [ -f "$lib" ] || continue
+  ex="$WORK/merge/ex_$(basename "$lib" .a)"
+  rm -rf "$ex" && mkdir -p "$ex"
+  ( cd "$ex" && "$AR" x "$lib" 2>/dev/null || true )
+  find "$ex" -name '*.o' -exec cp -f {} "$WORK/merge/" \; 2>/dev/null || true
+done
+rm -f "$WORK/libcombined.a"
+( cd "$WORK/merge" && "$AR" rcs "$WORK/libcombined.a" ./*.o 2>/dev/null || true )
+[ -f "$WORK/libcombined.a" ] || cp "$WORK/libcurl-impersonate.a" "$WORK/libcombined.a"
 
 "$AR" rcs "$OUT/$ABI/libcurl-impersonate.a" "$WORK/libcombined.a"
 
