@@ -172,6 +172,9 @@ echo "==> building curl"
 ( cd "$WORK/$CURL_VERSION"
   autoreconf -fi 2>&1 | tail -10 || true
   # NDK r23+ 没有 gcc，autoconf 必须显式给 clang（CC/CXX 已在上面导出）
+  # brotli: curl 用 pkg-config 找，Android 上没有 .pc 文件 → 直接给库目录
+  BROTLI_LIB="$WORK/brotli-${BROTLI_VERSION}/build/installed/lib"
+  BROTLI_INC="$WORK/brotli-${BROTLI_VERSION}/build/installed/include"
   ./configure --host="$TRIPLE" \
     --prefix="$WORK/curl-installed" \
     --enable-static --disable-shared \
@@ -183,10 +186,11 @@ echo "==> building curl"
     --without-libssh2 \
     --disable-ldap --disable-ldaps \
     --disable-manual \
-    LIBS="-pthread" \
+    LIBS="-L$BROTLI_LIB -lbrotlienc -lbrotlidec -lbrotlicommon -pthread" \
+    CPPFLAGS="-I$BROTLI_INC -I$BROTLI_INC/brotli -I$WORK/boringssl/build/include" \
+    LDFLAGS="-L$BROTLI_LIB $LDFLAGS" \
     CFLAGS="$CFLAGS -I$WORK/boringssl/build" \
-    LDFLAGS="$LDFLAGS" \
-    2>&1 | tail -40
+    2>&1 | tail -50
   test -f Makefile || { echo "!! curl configure failed"; exit 1; }
   make -j"$(nproc)" 2>&1 | tail -40
   make install 2>&1 | tail -10 )
