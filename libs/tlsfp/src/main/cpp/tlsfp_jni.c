@@ -140,8 +140,9 @@ static size_t header_cb(char *buffer, size_t size, size_t nitems, void *userdata
     return total;
 }
 
-/* 带 Chrome 指纹的 curl easy 设置 */
-static void apply_chrome_fingerprint(CURL *curl, int mobile) {
+/* 带 Chrome 指纹的 curl easy 设置。
+ * 返回默认头列表（调用方要追加自定义头时用） */
+static struct curl_slist *apply_chrome_fingerprint(CURL *curl, int mobile) {
     /* cipher 顺序与 Chrome 99 一致（JA3 的关键） */
     curl_easy_setopt(curl, CURLOPT_SSL_CIPHER_LIST,
         "TLS_AES_128_GCM_SHA256,TLS_AES_256_GCM_SHA384,TLS_CHACHA20_POLY1305_SHA256,"
@@ -156,7 +157,6 @@ static void apply_chrome_fingerprint(CURL *curl, int mobile) {
     curl_easy_setopt(curl, CURLOPT_SSL_CERT_COMPRESSION, "brotli");
 #endif
     curl_easy_setopt(curl, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_2TLS);
-    curl_easy_setopt(curl, CURLOPT_HTTP2_ALPN_SOCKS, NULL);
     /* sec-ch-ua 等客户端提示头 */
     struct curl_slist *h = NULL;
     h = curl_slist_append(h, "sec-ch-ua: \" Not A;Brand\";v=\"99\", \"Chromium\";v=\"99\", \"Google Chrome\";v=\"99\"");
@@ -171,6 +171,7 @@ static void apply_chrome_fingerprint(CURL *curl, int mobile) {
     h = curl_slist_append(h, "Accept-Encoding: gzip, deflate, br");
     h = curl_slist_append(h, "Accept-Language: en-US,en;q=0.9");
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, h);
+    return h;
 }
 
 #endif /* TLSFP_HAS_IMPERSONATE */
@@ -238,43 +239,39 @@ Java_com_github_avbox_osc_tlsfp_TlsFingerprint_nativeGet(
         mobile ? "Mozilla/5.0 (Linux; Android 12; Pixel 6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/99.0.4844.58 Mobile Safari/537.36"
                : "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/99.0.4844.58 Safari/537.36");
 
-    apply_chrome_fingerprint(curl, mobile ? JNI_TRUE : JNI_FALSE);
+    struct curl_slist *default_headers = apply_chrome_fingerprint(curl, mobile ? JNI_TRUE : JNI_FALSE);
 
     if (m && strcmp(m, "HEAD") == 0) {
         curl_easy_setopt(curl, CURLOPT_NOBODY, 1L);
     }
-    if (rng && strlen(rng) > 0) {
-        struct curl_slist *rh = curl_slist_append(NULL, NULL);
-        char tmp[512];
-        snprintf(tmp, sizeof(tmp), "Range: %s", rng);
-        /* 释放上一步追加的默认头再插入自定义头 */
-        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, NULL);
-        rh = curl_slist_append(rh, tmp);
-        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, rh);
-    }
-
-    /* 追加调用方自定义头 */
-    if (headers) {
-        jsize n = (*env)->GetArrayLength(env, headers);
+    /* 构建完整头列表：Chrome 默认头 + Range + 调用方自定义头 */
+    {
         struct curl_slist *all = NULL;
-        struct curl_slist *cur = NULL;
-        /* 先取 curl 当前的 header list 再追加 */
-        curl_easy_getinfo(curl, CURLINFO_HTTPHEADER, &cur);
-        if (cur) {
-            /* 复制原 list */
-            struct curl_slist *p = cur;
+        /* 1) Chrome 默认头 */
+        if (default_headers) {
+            struct curl_slist *p = default_headers;
             while (p) {
                 all = curl_slist_append(all, p->data);
                 p = p->next;
             }
         }
-        for (jsize i = 0; i < n; i++) {
-            jstring hs = (jstring) (*env)->GetObjectArrayElement(env, headers, i);
-            if (!hs) continue;
-            const char *h = (*env)->GetStringUTFChars(env, hs, NULL);
-            if (h && strlen(h) > 0) all = curl_slist_append(all, h);
-            (*env)->ReleaseStringUTFChars(env, hs, h);
-            (*env)->DeleteLocalRef(env, hs);
+        /* 2) Range */
+        if (rng && strlen(rng) > 0) {
+            char tmp[512];
+            snprintf(tmp, sizeof(tmp), "Range: %s", rng);
+            all = curl_slist_append(all, tmp);
+        }
+        /* 3) 调用方自定义头 */
+        if (headers) {
+            jsize n = (*env)->GetArrayLength(env, headers);
+            for (jsize i = 0; i < n; i++) {
+                jstring hs = (jstring) (*env)->GetObjectArrayElement(env, headers, i);
+                if (!hs) continue;
+                const char *h = (*env)->GetStringUTFChars(env, hs, NULL);
+                if (h && strlen(h) > 0) all = curl_slist_append(all, h);
+                (*env)->ReleaseStringUTFChars(env, hs, h);
+                (*env)->DeleteLocalRef(env, hs);
+            }
         }
         curl_easy_setopt(curl, CURLOPT_HTTPHEADER, all);
     }
