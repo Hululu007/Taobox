@@ -132,7 +132,7 @@ class HlsDownloader(
                         return@forEach
                     }
                     val primary = absolute(base, line)
-                    // 备用：用跳转前base解析，404时回退（覆盖"只对m3u8跳转、分片仍在原host"的源）
+                    // 备用：用跳转前 base 解析（部分源只对 m3u8 做 302，分片仍在原 host）
                     val alt = absolute(altBase, line).takeIf { it != primary && !line.startsWith("http") }
                     segments += HlsSegment(idx++, primary, pendingKey, pendingDuration, alt)
                     pendingKey = null
@@ -222,6 +222,9 @@ class HlsDownloader(
         isCanceled: () -> Boolean,
         resumeState: File? = null,
     ): Int {
+        // 新一轮下载重置坏 host 熔断（换源/重试后要重新试这些节点）
+        badHosts.clear()
+        badHostCount.clear()
         target.parentFile?.mkdirs()
         // 并发分片共享：AES-128 key 缓存必须线程安全（getOrPut 在 HashMap 上非原子）
         val keyCache = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
@@ -408,6 +411,9 @@ class HlsDownloader(
             if (attempt > 0) Thread.sleep(500L shl (attempt - 1))
             // 主地址失败时用备用地址（跳转前base解析的）再试一次
             for (target in listOfNotNull(seg.url, seg.altUrl)) {
+                // 坏 host 熔断：某些 CDN 节点 TLS 握手被断（connection closed），
+                // 每次重试要等 connect 超时（实测 6.7s），连续失败 3 次就整个下载都不再碰它
+                if (target in badHosts) continue
                 runCatching {
                     var data = HttpFetch.bytesHls(target, headers)
                     val key = seg.keyLine
@@ -426,7 +432,21 @@ class HlsDownloader(
                     return Result(data)
                 }.onFailure { err ->
                     lastErr = err
-                    AppLog.i("hls seg fail attempt=$attempt idx=${seg.index} code=${err.message?.take(80)} url=${target.take(90)}")
+                    val msg = err.message ?: ""
+                    // TLS 握手被断 / 连接超时 → 该 host 不可用，累计到阈值就熔断
+                    if (msg.contains("connection closed") || msg.contains("timeout") ||
+                        msg.contains("handshake") || msg.contains("Connection reset")
+                    ) {
+                        val host = runCatching { java.net.URL(target).host }.getOrNull()
+                        if (host != null) {
+                            badHostCount[host] = (badHostCount[host] ?: 0) + 1
+                            if ((badHostCount[host] ?: 0) >= 3) {
+                                badHosts += host
+                                AppLog.i("hls bad host disabled $host after ${badHostCount[host]} fails")
+                            }
+                        }
+                    }
+                    AppLog.i("hls seg fail attempt=$attempt idx=${seg.index} code=${msg.take(80)} url=${target.take(90)}")
                 }
             }
         }
@@ -472,6 +492,10 @@ class HlsDownloader(
     }
 
     companion object {
+        // 坏 host 熔断状态：某些 CDN 节点 TLS 握手被断（connection closed），
+        // 每次重试要等 connect 超时（实测 6.7s），连续失败 3 次就整个下载都不再碰它
+        private val badHosts = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+        private val badHostCount = java.util.concurrent.ConcurrentHashMap<String, Int>()
         private const val MAX_VARIANT_DEPTH = 3
         fun fingerprint(text: String): String {
             val md = MessageDigest.getInstance("MD5")
