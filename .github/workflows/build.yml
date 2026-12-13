@@ -64,6 +64,26 @@ jobs:
           done
           keytool -list -keystore .key/app-release.jks -storepass 123456 -alias key0 | grep -E "SHA1|SHA256" | head -2
 
+      - name: Build Chrome TLS fingerprint (curl-impersonate + BoringSSL via NDK)
+        id: tlsfp
+        continue-on-error: true
+        run: |
+          set -e
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          NDK_PATH="$(find "$SDK_ROOT/ndk" -maxdepth 1 -type d -name '27.2.*' | sort -V | tail -n1)"
+          if [ -z "$NDK_PATH" ]; then
+            echo "::warning::NDK not found, skip TLS fingerprint build"
+            exit 0
+          fi
+          chmod +x libs/tlsfp/build_prebuilt.sh
+          # 编译可能因 BoringSSL/curl 版本变动失败——不阻塞主构建，
+          # 失败时 libtlsfp.so 不进 APK，TlsFingerprint 自动降级回 OkHttp
+          if ! libs/tlsfp/build_prebuilt.sh "$NDK_PATH" "arm64-v8a" "$PWD/libs/tlsfp/src/main/jniPrebuilt"; then
+            echo "::warning::curl-impersonate build failed, TLS fingerprint will be disabled"
+            exit 0
+          fi
+          ls -la libs/tlsfp/src/main/jniPrebuilt/arm64-v8a/
+
       - name: Build release APK (fixed signature)
         run: |
           chmod +x gradlew

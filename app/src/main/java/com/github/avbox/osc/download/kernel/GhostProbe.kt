@@ -168,6 +168,10 @@ object GhostProbe {
     /**
      * 探测请求：GET + Range。
      *
+     * 优先走 TLS 指纹通道（curl-impersonate）：真 Chrome 握手特征，
+     * 有些 CDN 对普通 OkHttp 握手限速或直接拒绝，只有指纹通道能探到。
+     * 指纹不可用时自动回退 OkHttp。
+     *
      * @return (状态码, 响应头map(小写键), 最终URL)；失败返回 null
      */
     private fun requestProbe(
@@ -175,6 +179,10 @@ object GhostProbe {
         reqHeaders: Map<String, String>,
         range: String,
     ): Triple<Int, Map<String, String>, String>? {
+        // 1) TLS 指纹通道（真 Chrome 握手）
+        val fp = requestViaFingerprint(url, reqHeaders, range)
+        if (fp != null) return fp
+        // 2) 回退 OkHttp
         return runCatching {
             val req = okhttp3.Request.Builder().url(url)
             reqHeaders.forEach { (k, v) -> req.header(k, v) }
@@ -187,6 +195,31 @@ object GhostProbe {
                     resp.headers[name]?.let { map[name.lowercase()] = it }
                 }
                 Triple(resp.code, map, resp.request.url.toString())
+            }
+        }.getOrNull()
+    }
+
+    /**
+     * 用 TLS 指纹通道探测（curl-impersonate）。
+     * 指纹不可用或失败时返回 null，调用方回退 OkHttp。
+     */
+    private fun requestViaFingerprint(
+        url: String,
+        reqHeaders: Map<String, String>,
+        range: String,
+    ): Triple<Int, Map<String, String>, String>? {
+        if (!com.github.avbox.osc.tlsfp.TlsFingerprint.isAvailable()) return null
+        return runCatching {
+            val r = com.github.avbox.osc.tlsfp.TlsFingerprint.get(
+                url = url,
+                rangeHeader = range,
+                headers = reqHeaders,
+                mobile = true,
+            )
+            if (!r.ok) {
+                null
+            } else {
+                Triple(r.status, emptyMap(), url)
             }
         }.getOrNull()
     }
