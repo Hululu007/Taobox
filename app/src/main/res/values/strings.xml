@@ -517,6 +517,7 @@
     <string name="settings_download_threads">单任务下载线程</string>
     <string name="settings_download_threads_sub">每个任务的分片并发，改后新任务生效</string>
     <string name="settings_download_engine">直链下载内核</string>
+    <string name="settings_download_engine_sub">Ghost 失败自动回退原内核，保证能下完</string>
     <string name="settings_download_engine_fm">原内核 Fm（稳定）</string>
     <string name="settings_download_engine_ghost">Ghost 内核（推荐，失败自动回退原内核）</string>
     <string name="settings_play_connections">加载并发连接</string>

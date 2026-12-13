@@ -520,25 +520,6 @@ fun PreferenceSettingsScreen(onNavigateBack: () -> Unit) {
                     )
                 }
                 SettingsCard(SettingsCardPosition.MIDDLE) {
-                    val engineFm = downloadEngineMode == "fm"
-                    SettingsOptionRow(
-                        title = stringResource(R.string.settings_download_engine_fm),
-                        selected = engineFm,
-                        onClick = {
-                            downloadEngineMode = "fm"
-                            com.github.avbox.osc.util.KV.put(com.github.avbox.osc.util.KVKeys.DOWNLOAD_ENGINE, "fm")
-                        },
-                    )
-                    SettingsOptionRow(
-                        title = stringResource(R.string.settings_download_engine_ghost),
-                        selected = !engineFm,
-                        onClick = {
-                            downloadEngineMode = "auto"
-                            com.github.avbox.osc.util.KV.put(com.github.avbox.osc.util.KVKeys.DOWNLOAD_ENGINE, "auto")
-                        },
-                    )
-                }
-                SettingsCard(SettingsCardPosition.LAST) {
                     SettingsSliderRow(
                         title = stringResource(R.string.settings_play_connections),
                         subtitle = stringResource(R.string.settings_play_connections_sub),
@@ -555,6 +536,29 @@ fun PreferenceSettingsScreen(onNavigateBack: () -> Unit) {
                                 // 即时生效：重建 client 让新 per-host 立刻起作用（原来要重启 App）
                                 runCatching { com.github.avbox.osc.net.HttpClients.rebuildForConnections() }
                             }
+                        },
+                    )
+                }
+                SettingsCard(SettingsCardPosition.LAST) {
+                    SettingsRow(
+                        title = stringResource(R.string.settings_download_engine),
+                        subtitle = stringResource(R.string.settings_download_engine_sub),
+                        leadingIconRes = R.drawable.ic_pref_download_threads,
+                    )
+                    SettingsOptionRow(
+                        title = stringResource(R.string.settings_download_engine_fm),
+                        selected = downloadEngineMode == "fm",
+                        onClick = {
+                            downloadEngineMode = "fm"
+                            com.github.avbox.osc.util.KV.put(com.github.avbox.osc.util.KVKeys.DOWNLOAD_ENGINE, "fm")
+                        },
+                    )
+                    SettingsOptionRow(
+                        title = stringResource(R.string.settings_download_engine_ghost),
+                        selected = downloadEngineMode != "fm",
+                        onClick = {
+                            downloadEngineMode = "auto"
+                            com.github.avbox.osc.util.KV.put(com.github.avbox.osc.util.KVKeys.DOWNLOAD_ENGINE, "auto")
                         },
                     )
                 }
