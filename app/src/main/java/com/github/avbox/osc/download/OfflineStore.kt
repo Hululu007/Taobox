@@ -373,6 +373,63 @@ object OfflineStore {
         }
     }
 
+    /** Ghost 并发 HLS：解析+分片抢队列+按序写盘；取消/暂停直接断（无断点，续传走重下）。 */
+    private suspend fun downloadHlsGhost(
+        d: SegmentedDownloader,
+        task: DownloadTask,
+        hls: HlsEngine,
+        dir: File,
+        out: File,
+        tmp: File,
+    ) = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        val threads = com.github.avbox.osc.util.KV.get(
+            com.github.avbox.osc.util.KVKeys.DOWNLOAD_THREADS,
+            com.github.avbox.osc.util.KVKeys.DOWNLOAD_THREADS_DEFAULT,
+        ).coerceIn(2, 16)
+        // 先解析拿总量给 UI
+        val playlist = hls.parseWithRedirectBase(task.url)
+        val estimate = hls.probeVideoTotalBytes(playlist)
+        if (estimate > 0) d.setExternalTotal(task.key, estimate)
+        com.github.avbox.osc.util.DiagLog.i("CACHE", "ghost hls segments=${playlist.segments.size} total=$estimate threads=$threads")
+        var lastTs = 0L
+        var lastWritten = 0L
+        hls.downloadFast(
+            url = task.url,
+            out = tmp,
+            threads = threads,
+            onProgress = { written ->
+                d.updateExternalProgress(task.key, written)
+                val now = System.currentTimeMillis()
+                if (lastTs > 0L && now - lastTs >= 500) {
+                    val sp = (written - lastWritten) * 1000 / (now - lastTs)
+                    if (sp > 0) d.updateExternalSpeed(task.key, sp)
+                    lastTs = now
+                    lastWritten = written
+                } else if (lastTs == 0L) {
+                    lastTs = now
+                    lastWritten = written
+                }
+            },
+            isCanceled = { d.isCanceled(task.key) || d.isStopped(task.key) },
+        )
+        if (d.isCanceled(task.key)) {
+            runCatching { tmp.delete() }
+            return@withContext
+        }
+        if (d.isStopped(task.key)) {
+            runCatching { tmp.delete() }
+            d.markExternalPaused(task.key)
+            return@withContext
+        }
+        if (tmp.exists() && tmp.length() > 0) {
+            if (out.exists()) out.delete()
+            tmp.renameTo(out)
+            d.markExternalDone(task.key, out.length())
+        } else {
+            error("ghost hls produced no file")
+        }
+    }
+
     private suspend fun downloadHls(d: SegmentedDownloader, task: DownloadTask, hls: HlsEngine) {
         val dir = d.taskDir(task.key)
         dir.mkdirs()
@@ -380,8 +437,23 @@ object OfflineStore {
         val out = File(dir, task.fileName)
         val tmp = File(dir, task.fileName + ".tmp")
         var hlsSkipped = 0
+        // 引擎选择：Ghost（auto）先走 GhostHlsEngine 并发抢队列；失败/异常回退原 HlsDownloader
+        val engineGhost = com.github.avbox.osc.util.KV.get(
+            com.github.avbox.osc.util.KVKeys.DOWNLOAD_ENGINE,
+            com.github.avbox.osc.util.KVKeys.DOWNLOAD_ENGINE_DEFAULT,
+        ) != "fm"
         try {
             com.github.avbox.osc.util.DiagLog.i("CACHE", "hls parse start ${task.episodeName}")
+            if (engineGhost) {
+                val ghostOk = runCatching {
+                    downloadHlsGhost(d, task, hls, dir, out, tmp)
+                }.onFailure {
+                    com.github.avbox.osc.util.DiagLog.i("CACHE", "ghost hls failed: ${it.message?.take(80)} -> fallback hls")
+                }.isSuccess
+                if (ghostOk) return
+                // ghost 失败：清半成品，走原 HlsDownloader（下方主路径）
+                runCatching { tmp.delete() }
+            }
             // 302 加固：清单相对路径用响应后的最终 URL 当 base（源嵌套 302 后分片不再 404）
             val playlist = hls.parseWithRedirectBase(task.url)
             // 视频总大小：分片采样 + 时长码率估算，开始下载前就显示总量

@@ -1,0 +1,167 @@
+package com.github.avbox.osc.download.engine
+
+import com.github.avbox.osc.download.HlsDownloader
+import com.github.avbox.osc.download.HlsPlaylist
+import com.github.avbox.osc.download.HttpFetch
+import com.github.avbox.osc.util.DiagLog
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * Ghost 并发 HLS 引擎：清单解析复用 HlsDownloader（302 加固），分片下载按 Ghost
+ * 工作窃取模型——N 并发抢队列，快连接自动多干活；AES-128 解密复用 HlsDownloader 逻辑。
+ * 与 HlsDownloader.download 的差异：原实现主线程按序写盘（TS 必须有序），并发窗口固定；
+ * 本引擎并发度对齐直链线程设置，失败分片重投 3 轮，速度上报给任务状态。
+ *
+ * 适用性自查：解析失败（非清单/网络）REJECT 回退调用方的 HLS 路径。
+ */
+class GhostHlsEngine(private val headers: Map<String, String>) {
+
+    companion object {
+        private const val TAG = "GhostHls"
+        private const val MAX_RETRIES = 3
+    }
+
+    /** 分片结果：字节或失败标记。 */
+    private class Piece(
+        val index: Int,
+        val url: String,
+        val keyLine: String?,
+    ) {
+        @Volatile var retries = 0
+        @Volatile var failed = false
+    }
+
+    private val keyCache = ConcurrentHashMap<String, ByteArray>()
+
+    private fun fetchKey(keyLine: String): ByteArray? {
+        val keyUrl = Regex("URI=\"([^\"]+)\"").find(keyLine)?.groupValues?.get(1)
+            ?: return null
+        return keyCache.getOrPut(keyUrl) {
+            HttpFetch.bytes(keyUrl, headers)
+        }
+    }
+
+    private fun decrypt(data: ByteArray, keyLine: String?, index: Int): ByteArray {
+        if (keyLine == null || !keyLine.contains("AES-128", true)) return data
+        val key = fetchKey(keyLine) ?: return data
+        val ivHex = Regex("IV=0x([0-9a-fA-F]+)").find(keyLine)?.groupValues?.get(1)
+        val iv = if (ivHex != null) hexToBytes(ivHex) else defaultIv(index)
+        val cipher = javax.crypto.Cipher.getInstance("AES/CBC/PKCS5Padding")
+        cipher.init(javax.crypto.Cipher.DECRYPT_MODE, javax.crypto.spec.SecretKeySpec(key, "AES"), javax.crypto.spec.IvParameterSpec(iv))
+        return cipher.doFinal(data)
+    }
+
+    private fun defaultIv(index: Int): ByteArray {
+        val buf = ByteArray(16)
+        for (i in 0 until 8) buf[15 - i] = (index ushr (8 * i)).toByte()
+        return buf
+    }
+
+    private fun hexToBytes(hex: String): ByteArray {
+        val v = hex.takeLast(32)
+        return ByteArray(v.length / 2) { i ->
+            ((Character.digit(v[i * 2], 16) shl 4) + Character.digit(v[i * 2 + 1], 16)).toByte()
+        }
+    }
+
+    /**
+     * 下载清单到 out（TS 流按序写盘）。
+     * REJECT 语义：解析失败抛 IllegalStateException（调用方回退）。
+     */
+    fun download(
+        playlist: HlsPlaylist,
+        out: File,
+        threads: Int,
+        onProgress: (written: Long) -> Unit,
+        isCanceled: () -> Boolean,
+    ) {
+        val segments = playlist.segments
+        if (segments.isEmpty()) throw IllegalStateException("empty playlist")
+        out.parentFile?.mkdirs()
+        val tmp = File(out.parentFile, out.name + ".ghost.tmp")
+        val concurrency = threads.coerceIn(2, 16).coerceAtMost(segments.size)
+        val pieces = segments.map { Piece(it.index, it.url, it.keyLine) }
+        val queue = java.util.concurrent.ConcurrentLinkedQueue<Piece>().apply { addAll(pieces) }
+        val bytesAt = AtomicLong(0)
+        val written = AtomicLong(0)
+        val stop = AtomicBoolean(false)
+
+        // 主线程按序写盘（TS 有序）：已就绪分片落盘，未就绪等待
+        val ready = java.util.concurrent.ConcurrentHashMap<Int, ByteArray>()
+        val pool = Executors.newFixedThreadPool(concurrency)
+        try {
+            repeat(concurrency) {
+                pool.submit {
+                    while (!stop.get() && !isCanceled()) {
+                        val p = queue.poll() ?: break
+                        var ok = false
+                        while (!ok && p.retries < MAX_RETRIES && !isCanceled()) {
+                            try {
+                                val data = HttpFetch.bytes(p.url, headers)
+                                val dec = decrypt(data, p.keyLine, p.index)
+                                ready.put(p.index, dec)
+                                bytesAt.addAndGet(dec.size.toLong())
+                                ok = true
+                            } catch (t: Throwable) {
+                                p.retries++
+                                if (p.retries >= MAX_RETRIES) {
+                                    DiagLog.i(TAG, "seg ${p.index} failed after ${p.retries} retries: ${t.message?.take(80)}")
+                                    p.failed = true
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 写盘循环：按 index 顺序等分片就绪
+            for (p in pieces) {
+                if (isCanceled() || stop.get()) break
+                val data = ready.remove(p.index)
+                if (data == null) {
+                    if (p.failed) {
+                        // 缺片：补 0 填充保持 TS 字节流位置对齐（对齐原实现"缺片花屏可播"行为）
+                        DiagLog.i(TAG, "missing seg ${p.index}, pad zeros")
+                        val pad = ByteArray(188 * 10)
+                        out.appendBytes(pad)
+                        written.addAndGet(pad.size.toLong())
+                        onProgress(written.get())
+                    }
+                    continue
+                }
+                if (data.isNotEmpty()) {
+                    out.appendBytes(data)
+                    written.addAndGet(data.size.toLong())
+                }
+                onProgress(written.get())
+            }
+        } finally {
+            stop.set(true)
+            pool.shutdownNow()
+            runCatching { tmp.delete() }
+        }
+        val failedCount = pieces.count { it.failed }
+        if (failedCount > 0) {
+            DiagLog.i(TAG, "completed with $failedCount/${pieces.size} segments failed")
+        }
+    }
+
+    /** 解析（302 加固），并把相对 key URI 在解析阶段转绝对（fetchKey 只认绝对地址）。 */
+    fun parse(url: String): HlsPlaylist {
+        val pl = HlsDownloader(headers).parseWithRedirectBase(url)
+        val base = runCatching { java.net.URL(url) }.getOrNull()
+        if (base == null) return pl
+        val fixed = pl.segments.map { seg ->
+            val kl = seg.keyLine ?: return@map seg
+            val uri = Regex("URI=\"([^\"]+)\"").find(kl)?.groupValues?.get(1)
+            if (uri == null || uri.startsWith("http")) return@map seg
+            val abs = runCatching { java.net.URL(base, uri).toString() }.getOrNull() ?: uri
+            seg.copy(keyLine = kl.replaceFirst("URI=\"$uri\"", "URI=\"$abs\""))
+        }
+        return pl.copy(segments = fixed)
+    }
+}

@@ -33,7 +33,7 @@ import com.github.avbox.osc.ui.components.SettingsCard
 import com.github.avbox.osc.ui.components.SettingsCardPosition
 import com.github.avbox.osc.ui.components.SettingsGroup
 import com.github.avbox.osc.ui.components.SettingsOptionMenuRow
-import com.github.avbox.osc.ui.components.SettingsOptionRow
+import com.github.avbox.osc.ui.components.SettingsSubOptionRow
 import com.github.avbox.osc.ui.components.SettingsRow
 import com.github.avbox.osc.ui.components.SettingsSliderRow
 import com.github.avbox.osc.ui.components.SettingsSwitchRow
@@ -543,9 +543,9 @@ fun PreferenceSettingsScreen(onNavigateBack: () -> Unit) {
                     SettingsRow(
                         title = stringResource(R.string.settings_download_engine),
                         subtitle = stringResource(R.string.settings_download_engine_sub),
-                        leadingIconRes = R.drawable.ic_pref_download_threads,
+                        leadingIconRes = R.drawable.ic_pref_download_engine,
                     )
-                    SettingsOptionRow(
+                    SettingsSubOptionRow(
                         title = stringResource(R.string.settings_download_engine_fm),
                         selected = downloadEngineMode == "fm",
                         onClick = {
@@ -553,7 +553,7 @@ fun PreferenceSettingsScreen(onNavigateBack: () -> Unit) {
                             com.github.avbox.osc.util.KV.put(com.github.avbox.osc.util.KVKeys.DOWNLOAD_ENGINE, "fm")
                         },
                     )
-                    SettingsOptionRow(
+                    SettingsSubOptionRow(
                         title = stringResource(R.string.settings_download_engine_ghost),
                         selected = downloadEngineMode != "fm",
                         onClick = {

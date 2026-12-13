@@ -364,6 +364,31 @@ fun SettingsOptionRow(
 }
 
 @Composable
+fun SettingsSubOptionRow(
+    title: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 44.dp)
+            .combinedClickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        RadioButton(selected = selected, onClick = null, modifier = Modifier.size(20.dp))
+    }
+}
+
+@Composable
 internal fun RowLeadingIcon(@DrawableRes iconRes: Int, enabled: Boolean) {
     Icon(
         painter = painterResource(iconRes),
