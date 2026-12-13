@@ -50,7 +50,7 @@ for t in "$CC" "$CXX" "$AR"; do
   [ -x "$t" ] || { echo "missing tool: $t"; exit 1; }
 done
 
-CFLAGS="-fPIC -O2 -D__ANDROID_API__=$MIN_API -DANDROID -Wno-error=array-bounds -Wno-error=stringop-overflow"
+CFLAGS="-fPIC -O2 -D__ANDROID_API__=$MIN_API -DANDROID"
 LDFLAGS="-static-libstdc++"
 
 mkdir -p "$WORK" "$OUT/$ABI"
