@@ -294,6 +294,11 @@ Java_com_github_avbox_osc_tlsfp_TlsFingerprint_nativeGet(
     if (rng) (*env)->ReleaseStringUTFChars(env, rangeHeader, rng);
     return status;
 }
+#else
+    /* 没有编译进 curl-impersonate：直接返回失败，Java 侧会回退 OkHttp */
+    (void) env; (void) clazz; (void) url; (void) method; (void) rangeHeader; (void) headers; (void) mobile;
+    return -1;
+#endif /* TLSFP_HAS_IMPERSONATE */
 
 /*
  * Java: nativeAvailable() -> boolean
