@@ -185,7 +185,7 @@ Java_com_github_avbox_osc_tlsfp_TlsFingerprint_nativeInit(JNIEnv *env, jclass cl
     (void) clazz;
     if (g_initialized) return JNI_TRUE;
     g_cb.vm = NULL;
-    (*env)->GetJavaVM(&g_cb.vm);
+    (*env)->GetJavaVM(env, &g_cb.vm);
     g_cb.clazz = (*env)->GetObjectClass(env, callback);
     g_cb.obj = (*env)->NewGlobalRef(env, callback);
     g_cb.onData = (*env)->GetMethodID(env, g_cb.clazz, "onData", "([B)V");
