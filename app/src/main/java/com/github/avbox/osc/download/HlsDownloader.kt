@@ -444,7 +444,7 @@ class HlsDownloader(
             if (merged.size != total.toInt()) return null
             Result(merged)
         } catch (t: Throwable) {
-            AppLog.i("Hls", t)
+            AppLog.e("Hls", t)
             null
         } finally {
             pool.shutdownNow()
