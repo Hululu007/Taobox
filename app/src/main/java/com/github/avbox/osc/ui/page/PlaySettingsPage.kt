@@ -34,7 +34,9 @@ import com.github.avbox.osc.ui.components.SettingsCard
 import com.github.avbox.osc.ui.components.SettingsCardPosition
 import com.github.avbox.osc.ui.components.SettingsGroup
 import com.github.avbox.osc.ui.components.SettingsOptionMenuRow
+import com.github.avbox.osc.ui.components.SettingsRow
 import com.github.avbox.osc.ui.components.SettingsSliderRow
+import com.github.avbox.osc.ui.components.SettingsSubOptionRow
 import com.github.avbox.osc.ui.components.SettingsSwitchRow
 import com.github.avbox.osc.ui.components.TopBarActionBox
 import com.github.avbox.osc.ui.settings.UiSettingsState
@@ -50,6 +52,12 @@ fun PlaySettingsScreen(onNavigateBack: () -> Unit) {
     var showPrewarmWarning by remember { mutableStateOf(false) }
     var sliderPreloadDuration by remember(config.preloadDuration) { mutableStateOf(config.preloadDuration) }
     var sliderCacheSize by remember(config.exoCacheSizeMb) { mutableStateOf(config.exoCacheSizeMb) }
+    // 直链下载内核：fm = 仅原内核；auto = Ghost 先试，失败自动回退原内核
+    var downloadEngineMode by remember {
+        mutableStateOf(
+            com.github.avbox.osc.util.KV.get(com.github.avbox.osc.util.KVKeys.DOWNLOAD_ENGINE, com.github.avbox.osc.util.KVKeys.DOWNLOAD_ENGINE_DEFAULT),
+        )
+    }
 
     val listState = rememberScrollState()
     AppTopBarScaffold(
@@ -253,6 +261,27 @@ fun PlaySettingsScreen(onNavigateBack: () -> Unit) {
                             if (sliderCacheSize != config.exoCacheSizeMb) {
                                 PlaybackSettingsState.exoCacheSizeMb = sliderCacheSize
                             }
+                        },
+                    )
+                    SettingsRow(
+                        title = stringResource(R.string.settings_download_engine),
+                        subtitle = stringResource(R.string.settings_download_engine_sub),
+                        leadingIconRes = R.drawable.ic_pref_download_engine,
+                    )
+                    SettingsSubOptionRow(
+                        title = stringResource(R.string.settings_download_engine_fm),
+                        selected = downloadEngineMode == "fm",
+                        onClick = {
+                            downloadEngineMode = "fm"
+                            com.github.avbox.osc.util.KV.put(com.github.avbox.osc.util.KVKeys.DOWNLOAD_ENGINE, "fm")
+                        },
+                    )
+                    SettingsSubOptionRow(
+                        title = stringResource(R.string.settings_download_engine_ghost),
+                        selected = downloadEngineMode != "fm",
+                        onClick = {
+                            downloadEngineMode = "auto"
+                            com.github.avbox.osc.util.KV.put(com.github.avbox.osc.util.KVKeys.DOWNLOAD_ENGINE, "auto")
                         },
                     )
                 }
