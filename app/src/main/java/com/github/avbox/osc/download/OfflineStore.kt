@@ -478,8 +478,12 @@ object OfflineStore {
             val probe = com.github.avbox.osc.download.kernel.DownloadKernel.probe(task.url, task.headers)
             var speed = 0L
             if (probe.ok) {
-                val s = com.github.avbox.osc.download.kernel.DownloadKernel.speed(task.url, task.headers)
-                speed = if (s.ok) s.bytesPerSec else 0L
+                // 下载进行中测速会和下载抢带宽，结果不准——这种情况只做探测不测速
+                val running = requireDownloader().taskOf(key)?.state == TaskState.RUNNING
+                if (!running) {
+                    val s = com.github.avbox.osc.download.kernel.DownloadKernel.speed(task.url, task.headers)
+                    speed = if (s.ok) s.bytesPerSec else 0L
+                }
             }
             requireDownloader().updateProbeInfo(key, probe.size, speed)
             com.github.avbox.osc.util.DiagLog.i(

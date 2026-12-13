@@ -1477,6 +1477,10 @@ class DetailViewModel : ViewModel(), TmdbPosterCache {
                             if (queued.isNotEmpty() && probe.ok && probe.size > 0) {
                                 OfflineStore.updateProbeInfo(queued, probe.size, -1L)
                             }
+                            // 自动测速：拿到直链后立刻测一下，用户在下载页就能看到真实速度
+                            if (queued.isNotEmpty() && probe.ok) {
+                                OfflineStore.probeAndSpeed(queued)
+                            }
                             com.github.avbox.osc.util.DiagLog.i(
                                 "CACHE",
                                 "cache resolve ok $name / $epName url=${resolved.url.take(70)} queued=${queued.isNotEmpty()}",

@@ -335,9 +335,9 @@ class GhostDownloader(
                 var request = okhttp3.Request.Builder().url(url)
                 reqHeaders.forEach { (k, v) -> request.header(k, v) }
                 if (unit.end > 0) {
-                    // Ghost 用开放区间 bytes=N-（服务端自行决定长度），
-                    // 固定 end 在服务端长度与本地推算不一致时会直接失败
-                    request.header("Range", "bytes=${unit.position}-")
+                    // 闭合区间 bytes=start-end：每个分片只下自己那段，
+                    // 开放区间 bytes=start- 会让每个分片都下到文件末尾（N 倍流量）
+                    request.header("Range", "bytes=${unit.position}-${unit.end}")
                     request.header("Accept-Encoding", "identity")
                 }
                 client.newCall(request.build()).execute().use { resp ->
@@ -349,14 +349,12 @@ class GhostDownloader(
                         throw IOException(msg)
                     }
                     // 严格 Range 校验（RFC 9110）
-                    // 开放区间 bytes=N- 时 Content-Range 形如 "bytes N-M/total"，
-                    // 校验首字节与我们的起点一致（末尾由服务端决定）
                     val cr = resp.header("Content-Range")
                     if (cr != null && unit.start > 0) {
-                        if (!GhostRange.matchStart(cr, unit.position)) {
+                        if (!GhostRange.matchRange(cr, unit.position, unit.end, null)) {
                             unit.failed = true
                             unit.done = true
-                            throw IOException("Invalid download range: $cr")
+                            throw IOException("Invalid download range: $cr (want ${unit.position}-${unit.end})")
                         }
                     }
                     val body = resp.body

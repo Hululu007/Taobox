@@ -320,9 +320,9 @@ object GhostProbe {
             var read = 0L
             client.newCall(req.build()).execute().use { resp ->
                 if (!resp.isSuccessful) {
-                    return@withContext SpeedResult(ok = false, error = "HTTP ${resp.code}")
+                    return@runCatching SpeedResult(ok = false, error = "HTTP ${resp.code}")
                 }
-                val body = resp.body ?: return@withContext SpeedResult(ok = false, error = "空响应")
+                val body = resp.body ?: return@runCatching SpeedResult(ok = false, error = "空响应")
                 body.byteStream().use { input ->
                     read = readLimited(input, sampleBytes, t0, timeoutMs)
                 }
