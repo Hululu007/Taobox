@@ -105,9 +105,11 @@ object GhostProbe {
             return@withContext probeDash(url, headers)
         }
 
-        val effective = GhostIdentity.apply(headers, hostOf(url))
-        val reqHeaders = effective.second.toMutableMap()
-        effective.first?.let { reqHeaders["User-Agent"] = it }
+        val host = hostOf(url)
+        val preset = GhostIdentity.presetFor(host)
+        // 浏览器指纹 + 身份预设 + 源站头，与下载走同一套头
+        val reqHeaders = BrowserFingerprint.applyTo(headers, mobile = true, identity = preset)
+            .toMutableMap()
 
         // 3) 探测请求（GET + Range: bytes=1-1，followRedirects 会跟完 302）
         val first = requestProbe(url, reqHeaders, "bytes=1-1")
@@ -308,9 +310,11 @@ object GhostProbe {
         if (protocol != "http" && protocol != "https") {
             return@withContext SpeedResult(ok = false, error = "$protocol 协议不支持测速")
         }
-        val effective = GhostIdentity.apply(headers, hostOf(url))
-        val reqHeaders = effective.second.toMutableMap()
-        effective.first?.let { reqHeaders["User-Agent"] = it }
+        val host = hostOf(url)
+        val preset = GhostIdentity.presetFor(host)
+        // 浏览器指纹 + 身份预设 + 源站头，与下载走同一套头
+        val reqHeaders = BrowserFingerprint.applyTo(headers, mobile = true, identity = preset)
+            .toMutableMap()
 
         runCatching {
             val req = okhttp3.Request.Builder().url(url)

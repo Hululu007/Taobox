@@ -150,9 +150,11 @@ class GhostDownloader(
         if (url.contains(".m3u8") || url.contains("m3u8?")) {
             return downloadHls(url, target, record, listener)
         }
-        val effective = GhostIdentity.apply(headers, hostOf(url))
-        val reqHeaders = effective.second.toMutableMap()
-        effective.first?.let { reqHeaders["User-Agent"] = it }
+        val host = hostOf(url)
+        val preset = GhostIdentity.presetFor(host)
+        // 浏览器指纹 + 身份预设 + 源站头，三层合并
+        val reqHeaders = BrowserFingerprint.applyTo(headers, mobile = true, identity = preset)
+            .toMutableMap()
 
         // 1) 探测文件大小与 Range 支持
         val probe = probe(url, reqHeaders)
@@ -245,7 +247,7 @@ class GhostDownloader(
 
                 // 动态拆分最慢分片：慢的那片一分为二，新片从中间开始抢
                 if (supportsRange && total > 0) {
-                    splitSlowest(url, reqHeaders, pool, futures)
+                    splitSlowest(url, reqHeaders, target, pool, futures)
                 }
 
                 // 自动加速：速度稳定时加连接
@@ -314,6 +316,7 @@ class GhostDownloader(
     private fun splitSlowest(
         url: String,
         reqHeaders: Map<String, String>,
+        target: File,
         pool: ExecutorService,
         futures: ConcurrentHashMap<Int, Future<*>>,
     ) {
@@ -606,10 +609,10 @@ class GhostDownloader(
             val idx = java.util.concurrent.atomic.AtomicInteger(0)
             // HLS 分片也各写独立临时文件，最后顺序合并（避免并发 seek 抢锁导致停顿）
             val partFiles = java.util.concurrent.ConcurrentHashMap<Int, File>()
+            val initFile = File(target.parentFile, "${target.name}.init")
             try {
                 // fMP4：先下 init 段（#EXT-X-MAP），否则合并出的文件解不出来
                 val initUrl = playlist.initUrl
-                val initFile = File(target.parentFile, "${target.name}.init")
                 if (!initUrl.isNullOrBlank()) {
                     runCatching {
                         val initBytes = HttpFetchProbe.bytes(initUrl, headers)
@@ -666,7 +669,7 @@ class GhostDownloader(
                 }
             } finally {
                 pool.shutdownNow()
-                partFiles.values.forEach { runCatching { it.delete() } }
+                partFiles.values.forEach { f: File -> runCatching { f.delete() } }
                 runCatching { initFile.delete() }
             }
             DiagLog.i(TAG, "hls download ok received=${received.get()} total=$totalSize")
