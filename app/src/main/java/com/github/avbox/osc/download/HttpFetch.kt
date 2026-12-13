@@ -36,7 +36,12 @@ object HttpFetch {
      */
     private val hlsClient by lazy {
         client.newBuilder()
-            .callTimeout(90, TimeUnit.SECONDS)
+            // 慢源实测单连接只有 ~37KB/s（1.1MB 分片 30s 下不完），8 并发争抢带宽时
+            // 60s readTimeout 会把正常分片判成 timeout → 大量分片被跳过 → 文件缺段花屏。
+            // 放宽到 180s/300s，让慢分片能下完。
+            .callTimeout(300, TimeUnit.SECONDS)
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(180, TimeUnit.SECONDS)
             .dns(com.github.avbox.osc.net.CachingDns.Ipv4First(client.dns))
             .build()
     }

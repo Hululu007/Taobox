@@ -313,6 +313,8 @@ class HlsDownloader(
             }
             var nextWrite = startIdx
             var skipped = 0
+            // 分片失败后的重新排队轮次（每片最多 3 轮，超过才真的跳过）
+            val requeueCount = java.util.concurrent.ConcurrentHashMap<Int, Int>()
             // 自适应并发窗口：
             // - 失败变多说明被 CDN 限流 → 收缩（保底 4）
             // - 持续成功说明服务器扛得住 → 逐步扩容（上限 maxWindow），否则永远卡在初始 8，
@@ -352,6 +354,18 @@ class HlsDownloader(
                         "future missing for idx=$nextWrite submitted=$submitted",
                     )
                 } catch (e: java.util.concurrent.ExecutionException) {
+                    // 单片失败先重新排队再试几轮（分片被跳过=文件缺段花屏，能救就救）；
+                    // 超过上限才真的跳过，继续往下写，避免个别坏片拖死整单。
+                    val round = (requeueCount[nextWrite] ?: 0) + 1
+                    if (round <= 3 && !isCanceled()) {
+                        requeueCount[nextWrite] = round
+                        com.github.avbox.osc.util.DiagLog.i(
+                            "CACHE",
+                            "hls requeue idx=$nextWrite round=$round reason=${e.cause?.message?.take(80)}",
+                        )
+                        pending[nextWrite] = completion.submit { fetchSegmentBytes(segments[nextWrite], keyCache) }
+                        continue
+                    }
                     com.github.avbox.osc.util.DiagLog.i("CACHE", "hls skip idx=$nextWrite reason=${e.cause?.message?.take(80)}")
                     null
                 } catch (e: CancellationException) {
