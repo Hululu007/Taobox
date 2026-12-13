@@ -73,7 +73,5 @@ object Engines {
         return EngineResult(false, null, -1L, lastReject ?: "no engine")
     }
 
-    companion object {
-        private const val TAG = "Engines"
-    }
+    private const val TAG = "Engines"
 }

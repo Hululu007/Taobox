@@ -278,7 +278,11 @@ object OfflineStore {
             }
         }
         val hls = Engines.hls(headers)
-        val fileName = if (hls.isHls(url)) "$key.ts" else guessFileName(key, url)
+        val isHls = hls.isHls(url)
+        val fileName = if (isHls) "$key.ts" else guessFileName(key, url)
+        // 入队即探测直链总大小（GET Range 0-0，一次轻请求）：UI 立刻有总量与百分比，
+        // 不用等下载开始后才由内核回填。探测失败保持 -1（下载中内核再探）。
+        val probedTotal = if (isHls) -1L else HttpFetch.contentLengthByGet(url, headers)
         d.put(
             DownloadTask(
                 key = key,
@@ -287,6 +291,7 @@ object OfflineStore {
                 url = url,
                 headers = headers,
                 fileName = fileName,
+                totalBytes = probedTotal,
             ),
         )
         _tasks.value = d.snapshot()
@@ -377,15 +382,34 @@ object OfflineStore {
         var hlsSkipped = 0
         try {
             com.github.avbox.osc.util.DiagLog.i("CACHE", "hls parse start ${task.episodeName}")
-            val playlist = hls.parse(task.url)
+            // 302 加固：清单相对路径用响应后的最终 URL 当 base（源嵌套 302 后分片不再 404）
+            val playlist = hls.parseWithRedirectBase(task.url)
             // 视频总大小：分片采样 + 时长码率估算，开始下载前就显示总量
             val estimate = hls.probeVideoTotalBytes(playlist)
             if (estimate > 0) d.setExternalTotal(task.key, estimate)
             com.github.avbox.osc.util.DiagLog.i("CACHE", "hls segments=${playlist.segments.size} total=$estimate")
+            // HLS 原来只报累计字节（speedBps 恒 0，UI 不显示速度）：按 500ms 窗口现算速度
+            var lastWritten = 0L
+            var lastTs = 0L
             hls.download(
                 playlist,
                 tmp,
-                onProgress = { written -> d.updateExternalProgress(task.key, written) },
+                onProgress = { written ->
+                    d.updateExternalProgress(task.key, written)
+                    val now = System.currentTimeMillis()
+                    if (lastTs > 0L) {
+                        val dt = now - lastTs
+                        if (dt >= 500) {
+                            val sp = (written - lastWritten) * 1000 / dt
+                            if (sp > 0) d.updateExternalSpeed(task.key, sp)
+                            lastWritten = written
+                            lastTs = now
+                        }
+                    } else {
+                        lastWritten = written
+                        lastTs = now
+                    }
+                },
                 isCanceled = { d.isCanceled(task.key) || d.isStopped(task.key) },
                 // 断点续传：暂停/中断后从已连续完成的分片继续（tmp 保留不删）
                 resumeState = File(dir, task.fileName + ".resume"),

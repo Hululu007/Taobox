@@ -49,6 +49,14 @@ class HlsDownloader(
 
     fun parse(url: String, depth: Int = 0): HlsPlaylist {
         val text = fetchText(url)
+        return parseText(text, url, depth)
+    }
+
+    /**
+     * 解析清单，相对路径以 [base] 为基准。
+     * 302 嵌套的源用 [parseWithRedirectBase]：base 是响应后的最终 URL，分片才不会 404。
+     */
+    private fun parseText(text: String, base: String, depth: Int): HlsPlaylist {
         val lines = text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
         if (lines.isEmpty()) error("empty playlist")
         if (!lines.first().startsWith("#EXTM3U")) error("not a playlist")
@@ -58,12 +66,13 @@ class HlsDownloader(
             if (line.startsWith("#EXT-X-STREAM-INF")) {
                 val bw = Regex("BANDWIDTH=(\\d+)").find(line)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
                 val next = lines.getOrNull(i + 1)
-                if (next != null && !next.startsWith("#")) variants += HlsVariant(absolute(url, next), bw)
+                if (next != null && !next.startsWith("#")) variants += HlsVariant(absolute(base, next), bw)
             }
         }
         if (variants.isNotEmpty() && depth < MAX_VARIANT_DEPTH) {
             val best = variants.maxByOrNull { it.bandwidth } ?: variants.first()
-            return parse(best.url, depth + 1)
+            // 子清单也按重定向终点解析（302 可能发生在任何一层）
+            return parseWithRedirectBase(best.url, depth + 1)
         }
 
         val segments = mutableListOf<HlsSegment>()
@@ -79,7 +88,7 @@ class HlsDownloader(
                 line.startsWith("#EXT-X-KEY") -> pendingKey = line
                 line.startsWith("#") -> Unit
                 else -> {
-                    segments += HlsSegment(idx++, absolute(url, line), pendingKey, pendingDuration)
+                    segments += HlsSegment(idx++, absolute(base, line), pendingKey, pendingDuration)
                     pendingKey = null
                     pendingDuration = 0.0
                 }
@@ -88,6 +97,12 @@ class HlsDownloader(
         if (segments.isEmpty()) error("no segments")
         keyLine = segments.firstOrNull { it.keyLine != null }?.keyLine
         return HlsPlaylist(segments, variants, keyLine)
+    }
+
+    /** 解析清单（302 加固版）：用响应后的最终 URL 当 base 解析相对分片/密钥，并继续跟随子清单。 */
+    fun parseWithRedirectBase(url: String, depth: Int = 0): HlsPlaylist {
+        val (text, finalUrl) = HttpFetch.textWithFinalUrl(url, headers)
+        return parseText(text, finalUrl, depth)
     }
 
     /** 预估总字节数：分片逐个探测（前 5 个采样），失败按已测平均估算。 */

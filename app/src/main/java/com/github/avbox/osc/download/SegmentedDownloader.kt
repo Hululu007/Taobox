@@ -160,6 +160,11 @@ class SegmentedDownloader(
         mutate(key) { it.copy(doneBytes = done) }
     }
 
+    /** 外部引擎报速度（HLS 按窗口现算；直链内核自带测速）。 */
+    fun updateExternalSpeed(key: String, speed: Long) {
+        if (speed > 0) mutate(key) { it.copy(speedBps = speed) }
+    }
+
     /** HLS 先算出总字节数，UI 才能显示百分比。 */
     fun setExternalTotal(key: String, total: Long) {
         // 只在拿到更可信的估值时更新，且绝不清空已下载量

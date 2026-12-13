@@ -18,6 +18,9 @@ class HlsEngine(private val headers: Map<String, String>) {
 
     fun parse(url: String, depth: Int = 0): HlsPlaylist = hls.parse(url, depth)
 
+    /** 302 加固解析：相对分片/密钥用响应后的最终 URL 当 base。 */
+    fun parseWithRedirectBase(url: String): HlsPlaylist = hls.parseWithRedirectBase(url)
+
     fun estimateTotalBytes(playlist: HlsPlaylist): Long = hls.estimateTotalBytes(playlist)
 
     fun probeVideoTotalBytes(playlist: HlsPlaylist): Long = hls.probeVideoTotalBytes(playlist)

@@ -103,6 +103,19 @@ object HttpFetch {
         return String(bytes(url, headers), Charsets.UTF_8)
     }
 
+    /**
+     * 取文本并返回响应后的最终 URL（OkHttp 跟随重定向后的地址）。
+     * 源嵌套 302 时，清单里的相对路径（分片/密钥/MAP）必须用最终 URL 当 base 解析，
+     * 否则会打到 302 前的 host 上 404。
+     */
+    fun textWithFinalUrl(url: String, headers: Map<String, String> = emptyMap()): Pair<String, String> {
+        client.newCall(request(url, headers)).execute().use { resp ->
+            if (!resp.isSuccessful) throw IllegalStateException("http ${resp.code} for $url")
+            val body = resp.body?.string() ?: ""
+            return body to resp.request.url.toString()
+        }
+    }
+
     fun headBytes(url: String, count: Int, headers: Map<String, String> = emptyMap()): ByteArray {
         client.newCall(request(url, headers)).execute().use { resp ->
             if (!resp.isSuccessful) throw IllegalStateException("http ${resp.code} for $url")
