@@ -131,12 +131,19 @@ echo "==> building brotli"
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_POSITION_INDEPENDENT_CODE=on \
     -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+    -DCMAKE_INSTALL_PREFIX="$WORK/brotli-${BROTLI_VERSION}/build/installed" \
     -DCMAKE_C_FLAGS="$CFLAGS" \
     -DCMAKE_ANDROID_ARCH_ABI="$ABI" \
     .. 2>&1 | tail -30
   test -f build.ninja || { echo "!! brotli cmake failed"; exit 1; }
   ninja -j"$(nproc)" 2>&1 | tail -20
-  ninja install 2>&1 | tail -10 )
+  # 只装静态库（共享库装到 /usr/local/lib 会权限拒绝，Android 只要 .a）
+  DESTDIR="$WORK/brotli-dest" ninja install 2>&1 | tail -5 || true
+  # 无论 install 成没成，静态库都在 build/lib 里，直接用它
+  mkdir -p "$WORK/brotli-${BROTLI_VERSION}/build/installed/lib"
+  cp -f "$WORK/brotli-${BROTLI_VERSION}/build/lib/"libbrotli*.a \
+        "$WORK/brotli-${BROTLI_VERSION}/build/installed/lib/" 2>/dev/null || true
+  ls "$WORK/brotli-${BROTLI_VERSION}/build/installed/lib/" )
 
 # ---------------------------------------------------------------- curl
 CURL_VERSION="curl-8.1.1"
