@@ -38,37 +38,7 @@ object DirectLinkResolver {
         playIndex: Int = -1,
         timeoutMs: Long = 15_000L,
     ): Resolved? {
-        val info = vod ?: return null
-        val flag = playFlag ?: info.playFlag
-        val list = info.seriesMap?.get(flag) ?: return null
-        val idx = if (playIndex >= 0) playIndex else info.playIndex
-        val series = list.getOrNull(idx) ?: return null
-        val rawUrl = series.url?.takeIf { it.isNotBlank() } ?: return null
-        val sourceKey = info.sourceKey ?: return null
-
-        // 已经是 http 地址，直接返回
-        if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) {
-            val hdr = headersOf(sourceKey)
-            if (!looksLikeParsePage(rawUrl)) return Resolved(rawUrl, hdr)
-        }
-
-        val vm = SourceViewModel()
-        val progressKey = "$sourceKey|${info.id}|$flag|$idx"
-        val result = withTimeoutOrNull(timeoutMs) {
-            val job = scope.launch {
-                runCatching {
-                    vm.getPlay(sourceKey, flag, progressKey, rawUrl, null)
-                }.onFailure { AppLog.e("DirectLinkResolver", it) }
-            }
-            val json = runCatching { vm.playResult.flow.first() }.getOrNull()
-            job.cancel()
-            json
-        }
-        if (result == null) {
-            AppLog.i("DirectLinkResolver timeout for ${info.name} / ${series.name}")
-            return null
-        }
-        return parseResult(result, sourceKey)
+        return resolveCandidates(vod, playFlag, playIndex, timeoutMs).firstOrNull()
     }
 
     /**
@@ -93,11 +63,9 @@ object DirectLinkResolver {
         val rawUrl = series.url?.takeIf { it.isNotBlank() } ?: return emptyList()
         val sourceKey = info.sourceKey ?: return emptyList()
 
-        if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) {
-            val hdr = headersOf(sourceKey)
-            if (!looksLikeParsePage(rawUrl)) return listOf(Resolved(rawUrl, hdr))
-        }
-
+        // 不再把 series.url 直接当最终地址：很多源的 series.url 只是入口（甚至是多线路拼接串），
+        // 必须过 playerContent 才能拿到带签名/转换后的真实地址。
+        // 虚拟屏实测：花生源 series.url 是 403 的 mp4|mp4，而 playerContent 返回带 auth_key 的可用 m3u8。
         val vm = SourceViewModel()
         val progressKey = "$sourceKey|${info.id}|$flag|$idx"
         val result = withTimeoutOrNull(timeoutMs) {
@@ -110,11 +78,28 @@ object DirectLinkResolver {
             job.cancel()
             json
         }
-        if (result == null) {
+        val cands = if (result == null) {
             AppLog.i("DirectLinkResolver candidates timeout for ${info.name} / ${series.name}")
-            return emptyList()
+            emptyList()
+        } else {
+            parseCandidates(result, sourceKey)
         }
-        return parseCandidates(result, sourceKey)
+        if (cands.isNotEmpty()) return cands
+        // 源站明确说这是解析页/报错时不回退原始地址，避免下到解析页
+        val blocked = result != null &&
+            (result.optString("parse", "0") == "1" || result.optString("msg", "").isNotBlank())
+        if (!blocked &&
+            (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) &&
+            !looksLikeParsePage(rawUrl)
+        ) {
+            // 解析失败才回退原始地址（有些源的 series.url 本身就是真直链）
+            val hdr = headersOf(sourceKey)
+            return rawUrl.split("|")
+                .map { it.trim() }
+                .filter { it.startsWith("http://") || it.startsWith("https://") }
+                .map { Resolved(it, hdr) }
+        }
+        return emptyList()
     }
 
     private fun parseCandidates(json: JSONObject, sourceKey: String): List<Resolved> {
@@ -128,7 +113,14 @@ object DirectLinkResolver {
             return emptyList()
         }
         val headers = HashMap<String, String>()
-        json.optJSONObject("header")?.let { obj ->
+        // 源站 header 可能是对象，也可能是 JSON 字符串（花生源就是字符串），两种都要认；
+        // 认不出来就会丢 Referer/UA，CDN 直接 403。
+        val headerObj = when (val raw = json.opt("header")) {
+            is JSONObject -> raw
+            is String -> runCatching { JSONObject(raw) }.getOrNull()
+            else -> null
+        }
+        headerObj?.let { obj ->
             obj.keys().forEach { k -> headers[k] = obj.optString(k, "") }
         }
         if (headers.isEmpty()) headers.putAll(headersOf(sourceKey))
@@ -171,41 +163,6 @@ object DirectLinkResolver {
         return urls
             .filter { it.startsWith("http://") || it.startsWith("https://") }
             .map { Resolved(it, headers) }
-    }
-
-    private fun parseResult(json: JSONObject, sourceKey: String): Resolved? {
-        val msg = json.optString("msg", "")
-        if (msg.isNotBlank()) {
-            AppLog.i("DirectLinkResolver source msg: $msg")
-            return null
-        }
-        // parse=1 表示返回的是需要再解析的页面，不是真实媒体地址
-        if (json.optString("parse", "0") == "1") {
-            AppLog.i("DirectLinkResolver: source returned parse page, not direct link")
-            return null
-        }
-        val playUrl = json.optString("playUrl", "")
-        val raw = json.opt("url")
-        var url = when (raw) {
-            is JSONArray -> raw.optString(0, "")
-            null -> ""
-            else -> raw.toString()
-        }
-        if (url.startsWith("[")) {
-            url = runCatching { JSONArray(url).optString(0, "") }.getOrDefault("")
-        }
-        val combined = playUrl + url
-        if (combined.isBlank()) return null
-        if (!combined.startsWith("http://") && !combined.startsWith("https://")) {
-            AppLog.i("DirectLinkResolver non-http result: ${combined.take(24)}")
-            return null
-        }
-        val headers = HashMap<String, String>()
-        json.optJSONObject("header")?.let { obj ->
-            obj.keys().forEach { k -> headers[k] = obj.optString(k, "") }
-        }
-        if (headers.isEmpty()) headers.putAll(headersOf(sourceKey))
-        return Resolved(combined, headers)
     }
 
     private fun headersOf(sourceKey: String?): Map<String, String> =
