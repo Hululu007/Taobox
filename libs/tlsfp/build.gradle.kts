@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.android.library)
+    alias(libs.plugins.kotlin.android)
 }
 
 android {
@@ -32,6 +33,25 @@ android {
                 version = "3.22.1"
             }
         }
+    }
+
+    // Kotlin 源码目录显式声明（AGP9 对 library 模块的 kotlin 目录约定不同）
+    sourceSets {
+        getByName("main") {
+            java.directories += "src/main/kotlin"
+            java.srcDir("src/main/java")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21)
     }
 }
 
