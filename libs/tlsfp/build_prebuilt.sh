@@ -73,6 +73,7 @@ CI_PATCHES="https://raw.githubusercontent.com/lwthiker/curl-impersonate/main/chr
 
 echo "==> building boringssl"
 mkdir -p "$WORK/boringssl/build"
+# CMake 4.x 对老项目（含 BoringSSL）默认拒绝，需要显式允许旧策略
 ( cd "$WORK/boringssl/build"
   cmake -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
@@ -80,11 +81,14 @@ mkdir -p "$WORK/boringssl/build"
     -DANDROID_PLATFORM="android-$MIN_API" \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_POSITION_INDEPENDENT_CODE=on \
+    -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
     -DCMAKE_C_FLAGS="$CFLAGS" \
     -DCMAKE_CXX_FLAGS="$CFLAGS" \
     -DCMAKE_ANDROID_ARCH_ABI="$ABI" \
-    .. >/dev/null
-  ninja -j"$(nproc)" ssl crypto >/dev/null )
+    .. 2>&1 | tail -40
+  # cmake 失败时立刻退出，别让 ninja 的噪音掩盖真实错误
+  test -f build.ninja || { echo "!! boringssl cmake failed"; exit 1; }
+  ninja -j"$(nproc)" ssl crypto 2>&1 | tail -30 )
 
 # curl 需要这个目录结构
 mkdir -p "$WORK/boringssl/build/lib"
@@ -107,9 +111,10 @@ echo "==> building nghttp2"
     --with-pic --disable-shared \
     --disable-python-bindings \
     --disable-examples \
-    CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS" >/dev/null
-  make -j"$(nproc)" >/dev/null
-  make install >/dev/null )
+    CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS" 2>&1 | tail -30
+  test -f Makefile || { echo "!! nghttp2 configure failed"; exit 1; }
+  make -j"$(nproc)" 2>&1 | tail -30
+  make install 2>&1 | tail -10 )
 
 # ---------------------------------------------------------------- brotli
 BROTLI_VERSION="1.0.9"
@@ -125,11 +130,13 @@ echo "==> building brotli"
     -DANDROID_PLATFORM="android-$MIN_API" \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_POSITION_INDEPENDENT_CODE=on \
+    -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
     -DCMAKE_C_FLAGS="$CFLAGS" \
     -DCMAKE_ANDROID_ARCH_ABI="$ABI" \
-    .. >/dev/null
-  ninja -j"$(nproc)" >/dev/null
-  ninja install >/dev/null )
+    .. 2>&1 | tail -30
+  test -f build.ninja || { echo "!! brotli cmake failed"; exit 1; }
+  ninja -j"$(nproc)" 2>&1 | tail -20
+  ninja install 2>&1 | tail -10 )
 
 # ---------------------------------------------------------------- curl
 CURL_VERSION="curl-8.1.1"
@@ -148,7 +155,8 @@ echo "==> applying curl patches"
 
 echo "==> building curl"
 ( cd "$WORK/$CURL_VERSION"
-  autoreconf -fi >/dev/null 2>&1 || true
+  autoreconf -fi 2>&1 | tail -10 || true
+  # NDK r23+ 没有 gcc，autoconf 必须显式给 clang（CC/CXX 已在上面导出）
   ./configure --host="$TRIPLE" \
     --prefix="$WORK/curl-installed" \
     --enable-static --disable-shared \
@@ -157,13 +165,16 @@ echo "==> building curl"
     --with-brotli="$WORK/brotli-${BROTLI_VERSION}/build/installed" \
     --with-openssl="$WORK/boringssl/build" \
     --without-libpsl --without-libidn2 --without-zlib \
+    --without-libssh2 \
     --disable-ldap --disable-ldaps \
+    --disable-manual \
     LIBS="-pthread" \
     CFLAGS="$CFLAGS -I$WORK/boringssl/build" \
     LDFLAGS="$LDFLAGS" \
-    >/dev/null
-  make -j"$(nproc)" >/dev/null
-  make install >/dev/null )
+    2>&1 | tail -40
+  test -f Makefile || { echo "!! curl configure failed"; exit 1; }
+  make -j"$(nproc)" 2>&1 | tail -40
+  make install 2>&1 | tail -10 )
 
 # 收集静态库
 echo "==> collecting static libs"
