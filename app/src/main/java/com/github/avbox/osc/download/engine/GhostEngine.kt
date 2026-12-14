@@ -357,9 +357,10 @@ class GhostEngine : DirectEngine {
                     return
                 }
                 if (resp.code == 200) {
-                    // probe 时 206、分片请求回 200：服务器实际不支持 Range，立即 REJECT 回退 fm
-                    fatalMessage = "REJECT_NO_RANGE (piece request got code=200)"
+                    // probe 时 206、分片请求回 200：该分片被 CDN 无视 Range。
+                    // 先按失败重投（部分 CDN 偶发），重投耗尽仍 200 才整单 REJECT
                     piece.failed = true
+                    piece.retries = MAX_RETRIES
                     return
                 }
                 if (resp.code != 206) {
@@ -370,7 +371,9 @@ class GhostEngine : DirectEngine {
                 val crStart = cr.substringAfter("bytes ").substringBefore('-').toLongOrNull()
                 val crEnd = cr.substringBefore('/').substringAfter('-').toLongOrNull()
                 if (crStart != piece.position || (crEnd != null && crEnd > piece.end)) {
-                    fatalMessage = "range mismatch: asked $piece.position-${piece.end}, got $cr"
+                    // 部分分片被 CDN 回错范围（无视 Range 回全文/错起点）：
+                    // 该分片按失败重投（同 host 其他分片可能正常），不整单 fatal
+                    DiagLog.i(TAG, "range mismatch piece=${piece.id}: asked ${piece.position}-${piece.end}, got $cr")
                     piece.failed = true
                     return
                 }

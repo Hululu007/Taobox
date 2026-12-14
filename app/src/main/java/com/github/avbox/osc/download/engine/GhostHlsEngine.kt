@@ -7,6 +7,7 @@ import com.github.avbox.osc.util.DiagLog
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
@@ -93,11 +94,14 @@ class GhostHlsEngine(private val headers: Map<String, String>) {
         // 主线程按序写盘（TS 有序）：已就绪分片落盘，未就绪等待
         val ready = java.util.concurrent.ConcurrentHashMap<Int, ByteArray>()
         val pool = Executors.newFixedThreadPool(concurrency)
+        val solved = java.util.concurrent.ConcurrentHashMap<Int, java.util.concurrent.CompletableFuture<Boolean>>()
         try {
             repeat(concurrency) {
                 pool.submit {
                     while (!stop.get() && !isCanceled()) {
                         val p = queue.poll() ?: break
+                        val fut = java.util.concurrent.CompletableFuture<Boolean>()
+                        solved[p.index] = fut
                         var ok = false
                         while (!ok && p.retries < MAX_RETRIES && !isCanceled()) {
                             try {
@@ -114,13 +118,22 @@ class GhostHlsEngine(private val headers: Map<String, String>) {
                                 }
                             }
                         }
+                        fut.complete(true)
                     }
                 }
             }
 
-            // 写盘循环：按 index 顺序等分片就绪
+            // 写盘循环：按 index 顺序阻塞等分片就绪（remove 非阻塞会秒遍历完导致"没产出文件"）
             for (p in pieces) {
                 if (isCanceled() || stop.get()) break
+                val fut = solved[p.index]
+                if (fut != null) {
+                    try {
+                        // 分片重试最长 3×(读超时) 级别；上限 120s 防死等
+                        fut.get(120, TimeUnit.SECONDS)
+                    } catch (_: Exception) {
+                    }
+                }
                 val data = ready.remove(p.index)
                 if (data == null) {
                     if (p.failed) {

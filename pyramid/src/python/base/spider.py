@@ -116,8 +116,15 @@ class Spider(metaclass=ABCMeta):
 
     def fetch(self, url, headers=None, cookies=None, params=None, timeout=15, verify=True, stream=False,
               allow_redirects=True):
-        rsp = requests.get(url, params=params, cookies=cookies, headers=headers, timeout=timeout, verify=verify,
-                           stream=stream, allow_redirects=allow_redirects)
+        # 通用过盾：撞盾自动 WebView 求解重试（ShieldBridge.solve，Java 侧实现）
+        try:
+            from base import shield
+        except Exception:
+            import importlib, sys as _sys
+            shield = importlib.import_module('shield') if 'shield' not in _sys.modules else _sys.modules['shield']
+        rsp = shield.fetch_with_shield(url, headers=headers, cookies=cookies, params=params,
+                                       timeout=timeout, verify=verify, stream=stream,
+                                       allow_redirects=allow_redirects)
         rsp.encoding = 'utf-8'
         return rsp
 
