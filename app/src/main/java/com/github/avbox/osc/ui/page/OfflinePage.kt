@@ -228,11 +228,11 @@ private fun ActiveTaskRow(task: DownloadTask) {
                             append(" · 失败")
                             task.error?.takeIf { it.isNotBlank() }?.let { append("：").append(it) }
                         }
-                        // 速度与总量各只出现一次：速度缺省时不再重复尾部的 已下载/总量
+                        // 速度与进度互斥显示：有速度时进度段只显示 已下载/总量（不带重复括号段），
+                        // 无速度（恢复期/卡住）时保持原进度文字——两种情况都只出现一次
                         if (task.speedBps > 0) append(" · ").append(formatSpeed(task.speedBps))
-                        if (task.state == TaskState.RUNNING && task.totalBytes > 0 && task.doneBytes == 0L) {
-                            // 尚未有进度时显示总量提示（有进度已在上面输出过，避免重复）
-                            append(" · ").append(formatBytes(task.totalBytes))
+                        if (task.state == TaskState.RUNNING && task.doneBytes == 0L && task.totalBytes > 0) {
+                            append(" · 共 ").append(formatBytes(task.totalBytes))
                         }
                     },
                     style = MaterialTheme.typography.labelSmall,

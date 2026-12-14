@@ -501,15 +501,24 @@ object OfflineStore {
             if (d.isStopped(task.key)) {
                 d.markExternalPaused(task.key)
             } else if (msg.contains("not a playlist") || msg.contains("empty playlist")) {
-                // 不是播放列表：可能本身就是直链视频，按普通文件重试。
-                // 不能在这里内嵌 d.run()：本协程（runTask）还持有 stops[key]，
-                // run() 的 RUNNING+active 守卫会静默 return → 任务卡 RUNNING 死状态
-                // （UI 显示下载中实际无协程 = "下载不动"实锤）。
-                // 改为 QUEUED + pump 标准启动（running set 保护，本协程 finally 释放后 pump 生效）。
-                com.github.avbox.osc.util.DiagLog.i("CACHE", "retry as direct ${task.episodeName}")
-                d.markQueued(task.key)
-                _tasks.value = d.snapshot()
-                persistTasks()
+                // 不是播放列表：仅当 URL 指向媒体文件（mp4/mkv/flv 等扩展名）才按直链重试。
+                // getM3u8 之类动态接口返回 json/错误页也报 not a playlist——重试必再失败，
+                // 且 markQueued+pump 会形成 parse→retry→pump 死循环（18:48:21 每 60ms 一轮实锤）。
+                val asDirect = runCatching {
+                    val p = java.net.URL(task.url).path.lowercase()
+                    p.endsWith(".mp4") || p.endsWith(".mkv") || p.endsWith(".flv") ||
+                        p.endsWith(".ts") || p.endsWith(".mov") || p.endsWith(".avi") ||
+                        p.endsWith(".webm") || p.endsWith(".m4v")
+                }.getOrDefault(false)
+                if (asDirect) {
+                    com.github.avbox.osc.util.DiagLog.i("CACHE", "retry as direct ${task.episodeName}")
+                    d.markQueued(task.key)
+                    _tasks.value = d.snapshot()
+                    persistTasks()
+                } else {
+                    com.github.avbox.osc.util.DiagLog.i("CACHE", "hls parse dead end (dynamic endpoint), fail ${task.episodeName}")
+                    d.markExternalFailed(task.key, "清单地址不可用（返回内容不是播放列表）")
+                }
             } else d.markExternalFailed(task.key, msg)
         } finally {
             d.endExternal(task.key)
