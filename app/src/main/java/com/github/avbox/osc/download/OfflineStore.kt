@@ -312,12 +312,13 @@ object OfflineStore {
         return key
     }
 
-    /** 「|」拼接的多线路直链：逐候选 GET Range 0-0 探测，选第一个可用的；单候选返回 null 走原逻辑。 */
+    /** 「|」拼接的多线路直链：逐候选探测选第一个可用的；单候选返回 null 走原逻辑。
+     *  探测用短超时（6s）：入队路径同步调用，慢候选不能把入队卡死。 */
     private fun pickDirectCandidate(raw: String, headers: Map<String, String>): Pair<String, Long>? {
         val cands = raw.split('|').map { it.trim() }.filter { it.startsWith("http") }.distinct()
         if (cands.size <= 1) return null
         for (c in cands) {
-            val len = HttpFetch.contentLengthByGet(c, headers)
+            val len = HttpFetch.contentLengthQuick(c, headers)
             if (len > 0) return c to len
         }
         // 全探测失败退第一个候选（保持旧任务可建，内核层再报错）

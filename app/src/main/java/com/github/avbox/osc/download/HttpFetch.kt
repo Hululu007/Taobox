@@ -209,4 +209,32 @@ object HttpFetch {
     }
 
     data class Probe(val length: Long, val type: String?, val ok: Boolean)
+
+    /**
+     * 短超时探测专用 client（多候选选线等入队路径用）：慢候选最多拖 6 秒，
+     * 不像 itvClient 的 20s/60s 会把入队卡死。
+     */
+    private val quickClient: OkHttpClient by lazy {
+        client.newBuilder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .callTimeout(6, TimeUnit.SECONDS)
+            .build()
+    }
+
+    /** contentLengthByGet 的短超时版：多候选选线/入队探测专用。 */
+    fun contentLengthQuick(url: String, headers: Map<String, String>): Long {
+        return runCatching {
+            val b = Request.Builder().url(url).header("Range", "bytes=0-0")
+            headers.forEach { (k, v) -> runCatching { b.header(k, v) } }
+            quickClient.newCall(b.build()).execute().use { resp ->
+                val fromRange = resp.header("Content-Range")?.substringAfter('/')?.toLongOrNull()
+                if (fromRange != null && fromRange > 0) return@runCatching fromRange
+                if (resp.code == 200) {
+                    resp.header("Content-Length")?.toLongOrNull()?.let { if (it > 0) return@runCatching it }
+                }
+                -1L
+            }
+        }.getOrDefault(-1L)
+    }
 }
