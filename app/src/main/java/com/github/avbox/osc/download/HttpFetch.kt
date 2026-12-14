@@ -146,33 +146,6 @@ object HttpFetch {
         }
     }
 
-    /** 探测响应长度与 Content-Type，用于决定分片策略。 */
-    fun probe(url: String, headers: Map<String, String>): Probe {
-        return runCatching {
-            val b = Request.Builder().url(url).head()
-            headers.forEach { (k, v) -> runCatching { b.header(k, v) } }
-            client.newCall(b.build()).execute().use { resp ->
-                Probe(
-                    length = resp.header("Content-Length")?.toLongOrNull() ?: -1L,
-                    type = resp.header("Content-Type"),
-                    ok = resp.isSuccessful,
-                )
-            }
-        }.getOrElse {
-            AppLog.e("HttpFetch", it)
-            Probe(-1L, null, false)
-        }
-    }
-
-    /** 带 Range 的分片请求，返回 (状态码, 数据流)。 */
-    fun range(url: String, from: Long, to: Long?, headers: Map<String, String>): okhttp3.Response {
-        val b = Request.Builder().url(url)
-        headers.forEach { (k, v) -> runCatching { b.header(k, v) } }
-        b.header("Range", if (to == null) "bytes=$from-" else "bytes=$from-$to")
-        b.header("Accept-Encoding", "identity")
-        return client.newCall(b.build()).execute()
-    }
-
     fun contentLength(url: String, headers: Map<String, String>): Long {
         // HEAD 被很多 CDN 拒绝或没返回 Content-Length，改用 GET + Range 探测
         return runCatching {
@@ -207,8 +180,6 @@ object HttpFetch {
             }
         }.getOrDefault(-1L)
     }
-
-    data class Probe(val length: Long, val type: String?, val ok: Boolean)
 
     /**
      * 短超时探测专用 client（多候选选线等入队路径用）：慢候选最多拖 6 秒，

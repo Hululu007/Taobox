@@ -106,23 +106,6 @@ class HlsDownloader(
         return parseText(text, finalUrl, depth)
     }
 
-    /** 预估总字节数：分片逐个探测（前 5 个采样），失败按已测平均估算。 */
-    fun estimateTotalBytes(playlist: HlsPlaylist): Long {
-        val samples = playlist.segments.take(5)
-        var sum = 0L
-        var counted = 0
-        for (seg in samples) {
-            val len = HttpFetch.contentLength(seg.url, headers)
-            if (len > 0) {
-                sum += len
-                counted++
-            }
-        }
-        if (counted == 0) return -1L
-        val avg = sum / counted
-        return avg * playlist.segments.size
-    }
-
     /** 探测整个视频的总大小：优先分片实测，失败用真实时长×码率估算。 */
     fun probeVideoTotalBytes(playlist: HlsPlaylist): Long {
         // 1) 分片采样（HEAD 被拒时用 GET Range 兜底）
