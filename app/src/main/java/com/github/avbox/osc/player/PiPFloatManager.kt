@@ -50,28 +50,6 @@ object PiPFloatManager {
 
     val isShowing: Boolean get() = floatView != null
 
-    /** 合并尺寸+位置为一次 updateViewLayout（两次调用会造成窗口闪烁/乱跳）。 */
-    fun updateWindow(width: Int, height: Int, x: Int, y: Int) {
-        val params = layoutParams ?: return
-        val view = floatView ?: return
-        params.width = width.coerceAtLeast(1)
-        params.height = height.coerceAtLeast(1)
-        // 边界用【本次传入的新尺寸】算（view.maxX/maxY 基于 measuredWidth 是旧值，
-        // 缩放时每帧裁剪量不同 = 乱跳的根源）
-        params.x = x.coerceIn(0, (liveScreenX() - width).coerceAtLeast(0))
-        params.y = y.coerceIn(0, (liveScreenY() - height).coerceAtLeast(0))
-        windowManager?.updateViewLayout(view, params)
-    }
-
-    private fun liveScreenX(): Int = liveScreenPoint().x
-    private fun liveScreenY(): Int = liveScreenPoint().y
-
-    /** 实时屏幕尺寸（与 FloatWindowView.liveScreen 同源：DisplayManager 不冻结）。 */
-    private fun liveScreenPoint(): android.graphics.Point {
-        floatView?.let { return it.liveScreen }
-        return android.graphics.Point(1080, 2448)
-    }
-
     fun updatePosition(x: Int, y: Int) {
         val params = layoutParams ?: return
         val view = floatView ?: return
@@ -194,10 +172,7 @@ object PiPFloatManager {
         // 窗口宽基于屏幕短边（横竖屏小窗一样大），高按视频真实比例。
         val shortSide = minOf(screenW, screenH)
         val w = (shortSide * 0.62f).toInt()
-        // 视频比例钳制：videoSize 可能是横屏视图尺寸（2448x1080）而非真实视频尺寸，
-        // ratio=0.44 会建出扁平窗。钳到 0.45(竖屏上限)..2.2(超宽)，异常输入归 16:9
-        val rawRatio = if (videoW > 0 && videoH > 0) videoH.toFloat() / videoW else 9f / 16f
-        val ratio = if (rawRatio in 0.45f..2.2f) rawRatio else 9f / 16f
+        val ratio = if (videoW > 0 && videoH > 0) videoH.toFloat() / videoW else 9f / 16f
         val minH = (w * 0.4f).toInt()
         val maxH = maxOf((screenH * 0.5f).toInt(), minH)
         val h = (w * ratio).roundToInt().coerceIn(minH, maxH)
@@ -317,7 +292,7 @@ object PiPFloatManager {
         // 不用 Application context（非 visual，.display 会抛异常）。
         // 拖动边界用系统级 Display 的实时尺寸（DisplayManager.getDisplay，不依赖
         // Activity context——home 后 Activity displayMetrics/display 都可能冻结在横屏值）。
-        internal val liveScreen: android.graphics.Point
+        private val liveScreen: android.graphics.Point
             get() {
                 val dmr = context.applicationContext.getSystemService(Context.DISPLAY_SERVICE)
                     as? android.hardware.display.DisplayManager
@@ -547,14 +522,14 @@ object PiPFloatManager {
         private var initDist = 0f
         private var initWidth = 0
         private var initHeight = 0
-        private var anchorFx = 0.5f
-        private var anchorFy = 0.5f
 
         private fun handleGesture(event: MotionEvent) {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     if (event.pointerCount >= 2) {
-                        beginPinch(event)
+                        initDist = pointerDistance(event)
+                        initWidth = layoutParamsCopy()?.width ?: 0
+                        initHeight = layoutParamsCopy()?.height ?: 0
                     } else {
                         downRawX = event.rawX
                         downRawY = event.rawY
@@ -565,7 +540,9 @@ object PiPFloatManager {
                 MotionEvent.ACTION_POINTER_DOWN -> {
                     // 第二指落下：初始化缩放基准（ACTION_DOWN 时只有单指，不会进双指分支）
                     if (event.pointerCount >= 2) {
-                        beginPinch(event)
+                        initDist = pointerDistance(event)
+                        initWidth = layoutParamsCopy()?.width ?: 0
+                        initHeight = layoutParamsCopy()?.height ?: 0
                         moved = true // 防止缩放结束抬手误判单击
                     }
                 }
@@ -575,16 +552,10 @@ object PiPFloatManager {
                         if (initDist > 0f && initWidth > 0) {
                             val scale = pointerDistance(event) / initDist
                             val newW = (initWidth * scale).roundToInt().coerceIn(160, 1080)
+                            // 保持当前宽高比缩放（不再强制 16:9）
                             val ratio = if (initHeight > 0) initHeight.toFloat() / initWidth else 9f / 16f
                             val newH = (newW * ratio).roundToInt()
-                            // 跟手缩放+拖动一体：单一坐标系（屏幕 = 窗口位置 + 窗口内 getX）。
-                            // 合并一次 updateViewLayout（两次调用=两次重排，窗口闪烁/乱跳根源之一）
-                            val cur = manager.layoutParamsCopy() ?: return
-                            val midScreenX = (pointerScreenX(event, 0, cur.x) + pointerScreenX(event, 1, cur.x)) / 2f
-                            val midScreenY = (pointerScreenY(event, 0, cur.y) + pointerScreenY(event, 1, cur.y)) / 2f
-                            val newX = midScreenX - anchorFx * newW
-                            val newY = midScreenY - anchorFy * newH
-                            manager.updateWindow(newW, newH, newX.roundToInt(), newY.roundToInt())
+                            manager.updateSize(newW, newH)
                         }
                     } else {
                         val dx = event.rawX - downRawX
@@ -613,29 +584,6 @@ object PiPFloatManager {
                     initDist = 0f
                 }
             }
-        }
-
-        /**
-         * 分指屏幕坐标：getX(i) 是相对本窗口的坐标，+ 窗口位置（gravity TOP|START，
-         * params.x/y 即窗口左上的屏幕位置）= 屏幕坐标。全 API 级别可用，无 getRawX(i) 依赖。
-         */
-        private fun pointerScreenX(e: MotionEvent, i: Int, winX: Int): Float = e.getX(i) + winX
-
-        private fun pointerScreenY(e: MotionEvent, i: Int, winY: Int): Float = e.getY(i) + winY
-
-        /**
-         * 双指手势基准：指距 + 初始尺寸 + 锚点。
-         * 锚点 = 两指中点（屏幕坐标）在窗口内的相对位置——单一坐标系。
-         */
-        private fun beginPinch(event: MotionEvent) {
-            initDist = pointerDistance(event)
-            val p = manager.layoutParamsCopy() ?: return
-            initWidth = p.width
-            initHeight = p.height
-            val midScreenX = (pointerScreenX(event, 0, p.x) + pointerScreenX(event, 1, p.x)) / 2f
-            val midScreenY = (pointerScreenY(event, 0, p.y) + pointerScreenY(event, 1, p.y)) / 2f
-            anchorFx = ((midScreenX - p.x) / initWidth.coerceAtLeast(1)).coerceIn(0f, 1f)
-            anchorFy = ((midScreenY - p.y) / initHeight.coerceAtLeast(1)).coerceIn(0f, 1f)
         }
 
         private fun pointerDistance(e: MotionEvent): Float {
