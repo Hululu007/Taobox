@@ -50,6 +50,17 @@ object PiPFloatManager {
 
     val isShowing: Boolean get() = floatView != null
 
+    /** 合并尺寸+位置为一次 updateViewLayout（两次调用会造成窗口闪烁/乱跳）。 */
+    fun updateWindow(width: Int, height: Int, x: Int, y: Int) {
+        val params = layoutParams ?: return
+        val view = floatView ?: return
+        params.width = width.coerceAtLeast(1)
+        params.height = height.coerceAtLeast(1)
+        params.x = x.coerceIn(0, view.maxX)
+        params.y = y.coerceIn(0, view.maxY)
+        windowManager?.updateViewLayout(view, params)
+    }
+
     fun updatePosition(x: Int, y: Int) {
         val params = layoutParams ?: return
         val view = floatView ?: return
@@ -556,17 +567,13 @@ object PiPFloatManager {
                             val ratio = if (initHeight > 0) initHeight.toFloat() / initWidth else 9f / 16f
                             val newH = (newW * ratio).roundToInt()
                             // 跟手缩放+拖动一体：单一坐标系（屏幕 = 窗口位置 + 窗口内 getX）。
-                            // 中点屏幕坐标用「当前窗口位置」还原（窗口每帧被我们移动，getX 随之变，
-                            // 用初始值会漂移）；位置每帧直接算绝对值，单步计算无迭代发散：
-                            //   新位置 = 中点屏幕 - anchor*新尺寸（anchor=中点在初始窗口内的相对位置）
-                            // 中点随手指移动 = 拖动；newW 变 = 锚点缩放
+                            // 合并一次 updateViewLayout（两次调用=两次重排，窗口闪烁/乱跳根源之一）
                             val cur = manager.layoutParamsCopy() ?: return
                             val midScreenX = (pointerScreenX(event, 0, cur.x) + pointerScreenX(event, 1, cur.x)) / 2f
                             val midScreenY = (pointerScreenY(event, 0, cur.y) + pointerScreenY(event, 1, cur.y)) / 2f
                             val newX = midScreenX - anchorFx * newW
                             val newY = midScreenY - anchorFy * newH
-                            manager.updateSize(newW, newH)
-                            manager.updatePosition(newX.roundToInt(), newY.roundToInt())
+                            manager.updateWindow(newW, newH, newX.roundToInt(), newY.roundToInt())
                         }
                     } else {
                         val dx = event.rawX - downRawX

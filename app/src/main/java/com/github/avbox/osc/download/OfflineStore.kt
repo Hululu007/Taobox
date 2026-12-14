@@ -438,6 +438,29 @@ object OfflineStore {
         }
     }
 
+    /**
+     * token 刷新：用任务存的 HlsRefreshContext 重新 getPlay 拿新清单地址。
+     * 重试上限 2 次（防止 getM3u8 接口本身挂了时无限刷新），间隔 1s。
+     * 失败/无 ctx 返回 null。
+     */
+    private suspend fun refreshTaskUrl(task: DownloadTask): com.github.avbox.osc.player.DirectLinkResolver.Resolved? {
+        val ctx = task.refreshCtx ?: return null
+        if (ctx.sourceKey.isBlank()) return null
+        repeat(2) { attempt ->
+            if (attempt > 0) kotlinx.coroutines.delay(1000)
+            val refreshed = runCatching {
+                kotlinx.coroutines.withTimeoutOrNull(45_000L) {
+                    com.github.avbox.osc.player.DirectLinkResolver.resolveById(
+                        ctx.sourceKey, ctx.vodId, ctx.playFlag, ctx.playIndex, ctx.seriesRawUrl,
+                    )
+                }
+            }.getOrNull()
+            if (refreshed != null) return refreshed
+            com.github.avbox.osc.util.DiagLog.i("CACHE", "token refresh attempt ${attempt + 1} failed for ${task.episodeName}")
+        }
+        return null
+    }
+
     private suspend fun downloadHls(d: SegmentedDownloader, task: DownloadTask, hls: HlsEngine) {
         val dir = d.taskDir(task.key)
         dir.mkdirs()
@@ -502,23 +525,35 @@ object OfflineStore {
             if (d.isStopped(task.key)) {
                 d.markExternalPaused(task.key)
             } else if (msg.contains("not a playlist") || msg.contains("empty playlist")) {
-                // 不是播放列表：仅当 URL 指向媒体文件（mp4/mkv/flv 等扩展名）才按直链重试。
-                // getM3u8 之类动态接口返回 json/错误页也报 not a playlist——重试必再失败，
-                // 且 markQueued+pump 会形成 parse→retry→pump 死循环（18:48:21 每 60ms 一轮实锤）。
-                val asDirect = runCatching {
-                    val p = java.net.URL(task.url).path.lowercase()
-                    p.endsWith(".mp4") || p.endsWith(".mkv") || p.endsWith(".flv") ||
-                        p.endsWith(".ts") || p.endsWith(".mov") || p.endsWith(".avi") ||
-                        p.endsWith(".webm") || p.endsWith(".m4v")
-                }.getOrDefault(false)
-                if (asDirect) {
-                    com.github.avbox.osc.util.DiagLog.i("CACHE", "retry as direct ${task.episodeName}")
-                    d.markQueued(task.key)
+                // 不是播放列表：优先 token 刷新（getM3u8 类动态接口令牌过期，重解析续下，
+                // 断点不丢）；URL 指向媒体文件扩展名才按直链重试；否则明确失败。
+                // 注意不能内嵌 d.run()：本协程持有 stops[key]，run() 的 RUNNING+active
+                // 守卫会静默 return（18:14:59 死状态实锤），必须 QUEUED+pump 标准启动。
+                val refreshed = refreshTaskUrl(task)
+                if (refreshed != null) {
+                    com.github.avbox.osc.util.DiagLog.i(
+                        "CACHE",
+                        "token refresh ok url=${refreshed.url.take(60)} -> re-queue ${task.episodeName}",
+                    )
+                    d.put(task.copy(url = refreshed.url, headers = refreshed.headers, state = TaskState.QUEUED, error = null))
                     _tasks.value = d.snapshot()
                     persistTasks()
                 } else {
-                    com.github.avbox.osc.util.DiagLog.i("CACHE", "hls parse dead end (dynamic endpoint), fail ${task.episodeName}")
-                    d.markExternalFailed(task.key, "清单地址不可用（返回内容不是播放列表）")
+                    val asDirect = runCatching {
+                        val p = java.net.URL(task.url).path.lowercase()
+                        p.endsWith(".mp4") || p.endsWith(".mkv") || p.endsWith(".flv") ||
+                            p.endsWith(".ts") || p.endsWith(".mov") || p.endsWith(".avi") ||
+                            p.endsWith(".webm") || p.endsWith(".m4v")
+                    }.getOrDefault(false)
+                    if (asDirect) {
+                        com.github.avbox.osc.util.DiagLog.i("CACHE", "retry as direct ${task.episodeName}")
+                        d.markQueued(task.key)
+                        _tasks.value = d.snapshot()
+                        persistTasks()
+                    } else {
+                        com.github.avbox.osc.util.DiagLog.i("CACHE", "hls parse dead end (dynamic endpoint), fail ${task.episodeName}")
+                        d.markExternalFailed(task.key, "清单地址不可用（返回内容不是播放列表）")
+                    }
                 }
             } else d.markExternalFailed(task.key, msg)
         } finally {
