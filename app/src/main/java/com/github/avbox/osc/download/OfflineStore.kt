@@ -246,12 +246,24 @@ object OfflineStore {
         // - 文件没了（被清理/删过）→ 重置任务状态，重新入队下载
         //   否则会"点了缓存没反应"：key 忽略 query 所以永远命中旧任务。
         val existing = d.taskOf(key)
-        // 进行中/已暂停的同 key 任务直接复用：旧逻辑会 put 全新任务把状态打回 QUEUED，
-        // RUNNING 任务进度清零、PAUSED 任务被自动开下（覆盖用户暂停意图）。
+        // RUNNING/QUEUED：已在队列直接复用（旧逻辑会把状态打回 QUEUED，
+        // RUNNING 任务进度清零、PAUSED 任务被自动开下覆盖用户暂停意图）。
+        // PAUSED/FAILED + 用户重新点缓存 = 明确要求重下：重置 QUEUED 并 pump
+        // （restoreTasks 会把中断任务恢复成 PAUSED，旧逻辑直接 return 导致
+        //  "已入队但永远不跑"——点缓存没反应的根因）。DONE 走下方文件校验。
         if (existing != null &&
-            (existing.state == TaskState.RUNNING || existing.state == TaskState.QUEUED ||
-                existing.state == TaskState.PAUSED)
+            (existing.state == TaskState.RUNNING || existing.state == TaskState.QUEUED)
         ) return key
+        if (existing != null &&
+            (existing.state == TaskState.PAUSED || existing.state == TaskState.FAILED)
+        ) {
+            d.markQueued(key)
+            d.put(existing.copy(state = TaskState.QUEUED, url = url, headers = headers, error = null))
+            _tasks.value = d.snapshot()
+            persistTasks()
+            pump()
+            return key
+        }
         if (existing != null && existing.state != TaskState.FAILED && existing.state != TaskState.CANCELED) {
             val doneFile = File(d.taskDir(key), existing.fileName)
             if (doneFile.exists() && doneFile.length() > 0) return key
