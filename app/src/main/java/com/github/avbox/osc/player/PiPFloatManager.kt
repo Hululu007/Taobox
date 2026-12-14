@@ -525,6 +525,8 @@ object PiPFloatManager {
         private var initDist = 0f
         private var initWidth = 0
         private var initHeight = 0
+        private var anchorFx = 0.5f
+        private var anchorFy = 0.5f
 
         private fun handleGesture(event: MotionEvent) {
             when (event.actionMasked) {
@@ -610,19 +612,19 @@ object PiPFloatManager {
         }
 
         /** 兼容 API 24：getRawX(pointer) 是 API 29+，低版本用 getX+窗口位置推 raw。 */
-        private fun rawX(e: MotionEvent, i: Int): Float =
-            if (Build.VERSION.SDK_INT >= 29) {
-                e.getRawX(i)
-            } else {
-                e.getX(i) + (manager.layoutParamsCopy()?.x ?: 0f)
+        private fun rawX(e: MotionEvent, i: Int): Float {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                return e.getRawX(i)
             }
+            return e.getX(i) + (manager.layoutParamsCopy()?.x ?: 0f)
+        }
 
-        private fun rawY(e: MotionEvent, i: Int): Float =
-            if (Build.VERSION.SDK_INT >= 29) {
-                e.getRawY(i)
-            } else {
-                e.getY(i) + (manager.layoutParamsCopy()?.y ?: 0f)
+        private fun rawY(e: MotionEvent, i: Int): Float {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                return e.getRawY(i)
             }
+            return e.getY(i) + (manager.layoutParamsCopy()?.y ?: 0f)
+        }
 
         private fun pointerDistance(e: MotionEvent): Float {
             val dx = e.getX(0) - e.getX(1)
