@@ -69,6 +69,9 @@ import kotlinx.coroutines.launch
 
 private val EpisodeThumbWidth = 210.dp
 
+/** 无缩略图多集的紧凑卡片宽：约 3 列（150dp），与缓存弹窗网格的 Adaptive 密度一致。 */
+private val EpisodeCompactWidth = 150.dp
+
 private const val EpisodeSheetHeightFraction = 0.6f
 
 @Composable
@@ -219,11 +222,17 @@ internal fun EpisodeRow(
                         onClick = { vm.onEpisodeClick(index) },
                     )
                 } else {
+                    // 无缩略图：多集用自适应紧凑卡片（GridCells.Adaptive 同款宽度），
+                    // 单集（电影）保留整行宽——420 集每集占一行是纯灾难
                     EpisodeNameCard(
                         name = ep.name ?: (index + 1).toString(),
                         selected = index == playIndex,
                         onClick = { vm.onEpisodeClick(index) },
-                        modifier = Modifier.fillParentMaxWidth(),
+                        modifier = if (episodes.size <= 1) {
+                            Modifier.fillParentMaxWidth()
+                        } else {
+                            Modifier.width(EpisodeCompactWidth)
+                        },
                         onLongClick = {
                             android.widget.Toast.makeText(context, "正在解析…", android.widget.Toast.LENGTH_SHORT).show()
                             vm.cacheEpisodesResolved(listOf(index)) { ok, _ ->
