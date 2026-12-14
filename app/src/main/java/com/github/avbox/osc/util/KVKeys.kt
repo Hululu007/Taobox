@@ -95,9 +95,6 @@ object KVKeys {
     const val SEARCH_THREADS_DEFAULT = 32
     const val DOWNLOAD_THREADS = "download_threads"
     const val DOWNLOAD_THREADS_DEFAULT = 8
-    /** 直链下载内核选择：auto（ghost 先试，fm 兜底）/ fm（仅原内核）/ ghost（ghost 优先）。 */
-    const val DOWNLOAD_ENGINE = "download_engine"
-    const val DOWNLOAD_ENGINE_DEFAULT = "auto"
     const val PLAY_CONNECTIONS = "play_connections"
     const val PLAY_CONNECTIONS_DEFAULT = 16
     const val LONG_PRESS_SPEED = "long_press_speed"
