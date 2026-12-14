@@ -211,6 +211,12 @@ object OfflineStore {
         return if (f.exists()) f.absolutePath else null
     }
 
+    /** 稳定键：scheme://host/path（忽略 query/token）——与 taskKeyOf 同思路。 */
+    private fun stableOf(url: String): String = runCatching {
+        val u = java.net.URL(url)
+        "${u.protocol}://${u.host}${u.path}"
+    }.getOrDefault(url.substringBefore('?'))
+
     fun taskKeyOf(vodName: String, episodeName: String, url: String): String {
         // 一次性签名直链的 query 每次解析都不同（token/sign/expires），
         // 若把完整 URL 纳入 key，同一集重新缓存会生成新 key、新目录，永远无法续传。
@@ -264,7 +270,23 @@ object OfflineStore {
             (existing.state == TaskState.PAUSED || existing.state == TaskState.FAILED)
         ) {
             d.markQueued(key)
-            d.put(existing.copy(state = TaskState.QUEUED, url = url, headers = headers, error = null, refreshCtx = refreshCtx ?: existing.refreshCtx))
+            // 断点续传关键（FmDownload 的 .part 断点文件名 = sha256(url + identity(headers))，
+            // url/headers 任一微变都找不到 .part → 从头下）：
+            //  - url：新旧 host+path 相同（只是 token/query 差异）→ 沿用旧 URL
+            //    （旧 token 未过期就能完整续传；真过期了下载中失败，走重试链再换）
+            //  - headers：旧优先（源返回波动不惊动 identity）
+            val sameTarget = stableOf(existing.url) == stableOf(url)
+            val useUrl = if (sameTarget) existing.url else url
+            val mergedHeaders = if (sameTarget && existing.headers.isNotEmpty()) existing.headers else headers
+            d.put(
+                existing.copy(
+                    state = TaskState.QUEUED,
+                    url = useUrl,
+                    headers = mergedHeaders,
+                    error = null,
+                    refreshCtx = refreshCtx ?: existing.refreshCtx,
+                ),
+            )
             _tasks.value = d.snapshot()
             persistTasks()
             pump()
@@ -479,11 +501,15 @@ object OfflineStore {
             if (d.isStopped(task.key)) {
                 d.markExternalPaused(task.key)
             } else if (msg.contains("not a playlist") || msg.contains("empty playlist")) {
-                // 不是播放列表：可能本身就是直链视频，按普通文件再试一次
+                // 不是播放列表：可能本身就是直链视频，按普通文件重试。
+                // 不能在这里内嵌 d.run()：本协程（runTask）还持有 stops[key]，
+                // run() 的 RUNNING+active 守卫会静默 return → 任务卡 RUNNING 死状态
+                // （UI 显示下载中实际无协程 = "下载不动"实锤）。
+                // 改为 QUEUED + pump 标准启动（running set 保护，本协程 finally 释放后 pump 生效）。
                 com.github.avbox.osc.util.DiagLog.i("CACHE", "retry as direct ${task.episodeName}")
-                runCatching { d.run(task.key) }.onFailure {
-                    com.github.avbox.osc.util.DiagLog.e("CACHE", "direct fail ${task.episodeName}", it)
-                }
+                d.markQueued(task.key)
+                _tasks.value = d.snapshot()
+                persistTasks()
             } else d.markExternalFailed(task.key, msg)
         } finally {
             d.endExternal(task.key)
