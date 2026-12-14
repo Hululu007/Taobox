@@ -172,7 +172,10 @@ object PiPFloatManager {
         // 窗口宽基于屏幕短边（横竖屏小窗一样大），高按视频真实比例。
         val shortSide = minOf(screenW, screenH)
         val w = (shortSide * 0.62f).toInt()
-        val ratio = if (videoW > 0 && videoH > 0) videoH.toFloat() / videoW else 9f / 16f
+        // 视频比例钳制：videoSize 可能传的是横屏视图尺寸（2448x1080）而非真实视频尺寸，
+        // ratio=0.44 会建出扁平窗。钳到 0.45..2.2，异常输入归 16:9（锚点无此保护，实锤扁平）
+        val rawRatio = if (videoW > 0 && videoH > 0) videoH.toFloat() / videoW else 9f / 16f
+        val ratio = if (rawRatio in 0.45f..2.2f) rawRatio else 9f / 16f
         val minH = (w * 0.4f).toInt()
         val maxH = maxOf((screenH * 0.5f).toInt(), minH)
         val h = (w * ratio).roundToInt().coerceIn(minH, maxH)

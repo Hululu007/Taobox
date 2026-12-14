@@ -133,12 +133,35 @@ object DirectLinkResolver {
         val playUrl = json.optString("playUrl", "")
         val raw = json.opt("url")
         var url = when (raw) {
-            is JSONArray -> raw.optString(0, "")
+            // url 数组两种形态：[地址] 或 [清晰度名, 地址]（一起影视实测）——
+            // 取数组里第一个 http 开头的元素，而不是盲取 [0]（可能是'标清'这种名字）
+            is JSONArray -> {
+                var found = ""
+                for (i in 0 until raw.length()) {
+                    val v = raw.optString(i, "")
+                    if (v.startsWith("http://") || v.startsWith("https://")) {
+                        found = v
+                        break
+                    }
+                }
+                found
+            }
             null -> ""
             else -> raw.toString()
         }
         if (url.startsWith("[")) {
-            url = runCatching { JSONArray(url).optString(0, "") }.getOrDefault("")
+            url = runCatching {
+                val arr = JSONArray(url)
+                var found = ""
+                for (i in 0 until arr.length()) {
+                    val v = arr.optString(i, "")
+                    if (v.startsWith("http://") || v.startsWith("https://")) {
+                        found = v
+                        break
+                    }
+                }
+                found
+            }.getOrDefault("")
         }
         val combined = playUrl + url
         if (combined.isBlank()) return null
