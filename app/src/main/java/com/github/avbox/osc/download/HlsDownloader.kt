@@ -177,6 +177,9 @@ class HlsDownloader(
         val hosts = segments.mapNotNull { seg ->
             runCatching { java.net.URL(seg.url).host }.getOrNull()
         }.distinct()
+        // 慢节点路由：本次任务的清单 host 集合（同主域才互换），任务级隔离
+        HlsHostRouter.reset()
+        val routedHosts = HlsHostRouter.hostsOf(playlist)
         if (hosts.isNotEmpty()) {
             val dnsPool = java.util.concurrent.Executors.newFixedThreadPool(hosts.size)
             hosts.forEach { h ->
@@ -257,7 +260,14 @@ class HlsDownloader(
                 // 补满并发窗口
                 while (submitted < segments.size && pending.size < window) {
                     val seg = segments[submitted]
-                    val future = completion.submit { fetchSegmentBytes(seg, keyCache) }
+                    val future = completion.submit {
+                        // 慢节点熔断：host 被拉黑时原地换清单内最快节点；计时上报
+                        val url = HlsHostRouter.reroute(seg.url, routedHosts)
+                        val t0 = System.currentTimeMillis()
+                        runCatching { fetchSegmentBytes(seg.copy(url = url), keyCache) }
+                            .onSuccess { HlsHostRouter.record(hostOf(url), System.currentTimeMillis() - t0) }
+                            .onFailure { HlsHostRouter.record(hostOf(url), 30_000) }
+                    }
                     pending[submitted] = future
                     submitted++
                 }
@@ -380,6 +390,9 @@ class HlsDownloader(
     fun fetchText(url: String): String = HttpFetch.text(url, headers)
 
     fun fetchBytes(url: String): ByteArray = HttpFetch.bytes(url, headers)
+
+    private fun hostOf(url: String): String =
+        runCatching { java.net.URL(url).host }.getOrDefault("")
 
     private fun absolute(base: String, ref: String): String {
         if (ref.startsWith("http://") || ref.startsWith("https://")) return ref

@@ -445,19 +445,22 @@ object OfflineStore {
                 }
             },
             isCanceled = { d.isCanceled(task.key) || d.isStopped(task.key) },
+            resumeState = File(dir, task.fileName + ".ghost.resume"),
         )
         if (d.isCanceled(task.key)) {
+            // 取消=彻底作废：清半成品+断点（cancel 会删整个任务目录，这里兜底）
             runCatching { tmp.delete() }
             return@withContext
         }
         if (d.isStopped(task.key)) {
-            runCatching { tmp.delete() }
+            // 暂停=保留 tmp+resume，下次点缓存续传（不再删半成品）
             d.markExternalPaused(task.key)
             return@withContext
         }
         if (tmp.exists() && tmp.length() > 0) {
             if (out.exists()) out.delete()
             tmp.renameTo(out)
+            runCatching { File(dir, task.fileName + ".ghost.resume").delete() }
             d.markExternalDone(task.key, out.length())
         } else {
             error("ghost hls produced no file")

@@ -71,6 +71,8 @@ class GhostHlsEngine(private val headers: Map<String, String>) {
 
     /**
      * 下载清单到 out（TS 流按序写盘）。
+     * 断点续传：resumeState 记录 总数|清单指纹|连续完成数|字节数（格式对齐老内核），
+     * 恢复时指纹一致才续（清单变了=签名过期，自动从头）。
      * REJECT 语义：解析失败抛 IllegalStateException（调用方回退）。
      */
     fun download(
@@ -79,16 +81,42 @@ class GhostHlsEngine(private val headers: Map<String, String>) {
         threads: Int,
         onProgress: (written: Long) -> Unit,
         isCanceled: () -> Boolean,
+        resumeState: File? = null,
     ) {
         val segments = playlist.segments
         if (segments.isEmpty()) throw IllegalStateException("empty playlist")
         out.parentFile?.mkdirs()
-        // 直接写 out（调用方已传 .tmp 路径）；再套一层 ghost.tmp 会让取消清目录逻辑失效
+
+        // ---- 恢复判定：指纹一致且 out 半成品存在 → 从连续完成数继续；否则从头 ----
+        var startIdx = 0
+        var resumedBytes = 0L
+        if (resumeState != null && out.exists() && out.length() > 0) {
+            val saved = runCatching { resumeState.readText() }.getOrDefault("")
+            val parts = saved.split('|')
+            val fp = fingerprintOf(playlist)
+            if (parts.size == 4 && parts[0] == segments.size.toString() && parts[1] == fp) {
+                val savedIdx = parts[2].toIntOrNull() ?: 0
+                val savedBytes = parts[3].toLongOrNull() ?: 0L
+                // 盘上字节数必须与记录一致（写盘按序，中断点是完整分片边界）
+                if (savedIdx in 1 until segments.size && savedBytes == out.length()) {
+                    startIdx = savedIdx
+                    resumedBytes = savedBytes
+                    DiagLog.i(TAG, "resume from idx=$startIdx bytes=$resumedBytes")
+                } else {
+                    DiagLog.i(TAG, "resume mismatch bytes=${out.length()}/$savedBytes idx=$savedIdx, restart")
+                }
+            } else {
+                DiagLog.i(TAG, "resume fingerprint mismatch, restart")
+            }
+        }
+        if (startIdx == 0) runCatching { out.delete() }
+
         val concurrency = threads.coerceIn(2, 16).coerceAtMost(segments.size)
-        val pieces = segments.map { Piece(it.index, it.url, it.keyLine) }
+        // 只把未完成分片放进队列（已完成部分直接继承）
+        val pieces = segments.drop(startIdx).map { Piece(it.index, it.url, it.keyLine) }
         val queue = java.util.concurrent.ConcurrentLinkedQueue<Piece>().apply { addAll(pieces) }
-        val bytesAt = AtomicLong(0)
-        val written = AtomicLong(0)
+        val bytesAt = AtomicLong(resumedBytes)
+        val written = AtomicLong(resumedBytes)
         val stop = AtomicBoolean(false)
 
         // 主线程按序写盘（TS 有序）：已就绪分片落盘，未就绪等待
@@ -161,6 +189,12 @@ class GhostHlsEngine(private val headers: Map<String, String>) {
                     out.appendBytes(data)
                     written.addAndGet(data.size.toLong())
                 }
+                // 断点状态每片落盘：连续完成数 = p.index+1（按序写盘保证边界对齐）
+                if (resumeState != null) {
+                    runCatching {
+                        resumeState.writeText("${segments.size}|${fingerprintOf(playlist)}|${p.index + 1}|${written.get()}")
+                    }
+                }
                 onProgress(written.get())
             }
         } finally {
@@ -172,6 +206,13 @@ class GhostHlsEngine(private val headers: Map<String, String>) {
             DiagLog.i(TAG, "completed with $failedCount/${pieces.size} segments failed")
         }
     }
+
+    /** 清单指纹：分片数 + 首片 URL（对齐老内核语义；签名清单解析不同即不同指纹）。 */
+    private fun fingerprintOf(playlist: HlsPlaylist): String =
+        java.security.MessageDigest.getInstance("MD5")
+            .digest((playlist.segments.size.toString() + "|" + playlist.segments.first().url).toByteArray())
+            .joinToString("") { "%02x".format(it) }
+            .take(16)
 
     /** 解析（302 加固），并把相对 key URI 在解析阶段转绝对（fetchKey 只认绝对地址）。 */
     fun parse(url: String): HlsPlaylist {
