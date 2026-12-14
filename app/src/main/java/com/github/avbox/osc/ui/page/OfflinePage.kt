@@ -217,20 +217,20 @@ private fun ActiveTaskRow(task: DownloadTask) {
                             if (task.doneBytes > 0) append(" · 下载中")
                             else append(" · 排队中")
                         }
-                        if (task.state == TaskState.RUNNING && task.doneBytes > 0) {
-                            append(" · ").append(formatBytes(task.doneBytes))
-                            if (task.totalBytes > 0) {
-                                append("/").append(formatBytes(task.totalBytes))
-                                append(" (").append((task.progress * 100).toInt()).append("%)")
+                        if (task.state == TaskState.RUNNING) {
+                            if (task.speedBps > 0) append(" · ").append(formatSpeed(task.speedBps))
+                            if (task.doneBytes > 0) {
+                                append(" · ").append(formatBytes(task.doneBytes))
+                                if (task.totalBytes > 0) {
+                                    append("/").append(formatBytes(task.totalBytes))
+                                    append(" (").append((task.progress * 100).toInt()).append("%)")
+                                }
                             }
                         }
                         if (task.state == TaskState.FAILED) {
                             append(" · 失败")
                             task.error?.takeIf { it.isNotBlank() }?.let { append("：").append(it) }
                         }
-                        // 速度与进度互斥显示：有速度时进度段只显示 已下载/总量（不带重复括号段），
-                        // 无速度（恢复期/卡住）时保持原进度文字——两种情况都只出现一次
-                        if (task.speedBps > 0) append(" · ").append(formatSpeed(task.speedBps))
                         if (task.state == TaskState.RUNNING && task.doneBytes == 0L && task.totalBytes > 0) {
                             append(" · 共 ").append(formatBytes(task.totalBytes))
                         }

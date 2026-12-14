@@ -284,6 +284,7 @@ object OfflineStore {
                     url = useUrl,
                     headers = mergedHeaders,
                     error = null,
+                    speedBps = 0,
                     refreshCtx = refreshCtx ?: existing.refreshCtx,
                 ),
             )
