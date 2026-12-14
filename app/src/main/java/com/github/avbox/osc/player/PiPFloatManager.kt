@@ -66,6 +66,24 @@ object PiPFloatManager {
         windowManager?.updateViewLayout(view, params)
     }
 
+    /**
+     * 双指手势专用：尺寸+位置合并为一次 updateViewLayout。
+     * 边界裁剪用本次新尺寸与实时屏幕尺寸算（不能用 view.maxX——它基于上一帧
+     * measuredWidth，缩放途中逐帧变化 = 乱跳根源，旧版实测教训）。
+     */
+    fun updateWindow(width: Int, height: Int, x: Int, y: Int) {
+        val params = layoutParams ?: return
+        val view = floatView ?: return
+        val w = width.coerceAtLeast(1)
+        val h = height.coerceAtLeast(1)
+        val screen = view.liveScreen
+        params.width = w
+        params.height = h
+        params.x = x.coerceIn(0, (screen.x - w).coerceAtLeast(0))
+        params.y = y.coerceIn(0, (screen.y - h).coerceAtLeast(0))
+        windowManager?.updateViewLayout(view, params)
+    }
+
     fun layoutParamsCopy(): WindowManager.LayoutParams? = layoutParams
 
     /** 由宿主驱动暂停按钮图标。 */
@@ -292,7 +310,7 @@ object PiPFloatManager {
         // 不用 Application context（非 visual，.display 会抛异常）。
         // 拖动边界用系统级 Display 的实时尺寸（DisplayManager.getDisplay，不依赖
         // Activity context——home 后 Activity displayMetrics/display 都可能冻结在横屏值）。
-        private val liveScreen: android.graphics.Point
+        val liveScreen: android.graphics.Point
             get() {
                 val dmr = context.applicationContext.getSystemService(Context.DISPLAY_SERVICE)
                     as? android.hardware.display.DisplayManager
@@ -522,14 +540,46 @@ object PiPFloatManager {
         private var initDist = 0f
         private var initWidth = 0
         private var initHeight = 0
+        // 双指基线（第二指落下瞬间一次性快照，之后每帧只做绝对计算，绝不用当前窗位置迭代）：
+        // initWinX/Y=初始左上角；initMidX/Y=初始两指中点（屏幕绝对坐标）；
+        // anchorFx/Fy=初始中点在初始窗口内的归一化相对位置（缩放锚点）。
+        private var initWinX = 0
+        private var initWinY = 0
+        private var initMidX = 0f
+        private var initMidY = 0f
+        private var anchorFx = 0.5f
+        private var anchorFy = 0.5f
+
+        /** 第 i 指屏幕绝对坐标：API29+ 直接 getRawX(i)；低版本在基线时刻用 getX(i)+窗位置（同刻绝对量）。 */
+        private fun screenX(e: MotionEvent, i: Int, winX: Int): Float =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) e.getRawX(i) else e.getX(i) + winX
+
+        private fun screenY(e: MotionEvent, i: Int, winY: Int): Float =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) e.getRawY(i) else e.getY(i) + winY
+
+        /**
+         * 双指基线快照：指距、初始尺寸、初始位置、初始中点、锚点全部取同一时刻值。
+         * 锚点 = 初始中点在初始窗口内的相对位置；手指落在窗外（钳制后）退化为就近边缘锚点，
+         * 仍连续不跳变。
+         */
+        private fun beginPinch(event: MotionEvent) {
+            initDist = pointerDistance(event)
+            val p = manager.layoutParamsCopy() ?: return
+            initWidth = p.width
+            initHeight = p.height
+            initWinX = p.x
+            initWinY = p.y
+            initMidX = (screenX(event, 0, p.x) + screenX(event, 1, p.x)) / 2f
+            initMidY = (screenY(event, 0, p.y) + screenY(event, 1, p.y)) / 2f
+            anchorFx = if (initWidth > 0) ((initMidX - initWinX) / initWidth).coerceIn(0f, 1f) else 0.5f
+            anchorFy = if (initHeight > 0) ((initMidY - initWinY) / initHeight).coerceIn(0f, 1f) else 0.5f
+        }
 
         private fun handleGesture(event: MotionEvent) {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     if (event.pointerCount >= 2) {
-                        initDist = pointerDistance(event)
-                        initWidth = layoutParamsCopy()?.width ?: 0
-                        initHeight = layoutParamsCopy()?.height ?: 0
+                        beginPinch(event)
                     } else {
                         downRawX = event.rawX
                         downRawY = event.rawY
@@ -538,11 +588,9 @@ object PiPFloatManager {
                 }
 
                 MotionEvent.ACTION_POINTER_DOWN -> {
-                    // 第二指落下：初始化缩放基准（ACTION_DOWN 时只有单指，不会进双指分支）
+                    // 第二指落下：初始化双指基线（ACTION_DOWN 时只有单指，不会进双指分支）
                     if (event.pointerCount >= 2) {
-                        initDist = pointerDistance(event)
-                        initWidth = layoutParamsCopy()?.width ?: 0
-                        initHeight = layoutParamsCopy()?.height ?: 0
+                        beginPinch(event)
                         moved = true // 防止缩放结束抬手误判单击
                     }
                 }
@@ -550,12 +598,29 @@ object PiPFloatManager {
                 MotionEvent.ACTION_MOVE -> {
                     if (event.pointerCount >= 2) {
                         if (initDist > 0f && initWidth > 0) {
-                            val scale = pointerDistance(event) / initDist
-                            val newW = (initWidth * scale).roundToInt().coerceIn(160, 1080)
-                            // 保持当前宽高比缩放（不再强制 16:9）
+                            // 尺寸：完全由指距相对基线的比值决定（钳制上下限与锚点一致）。
+                            // 先算目标宽高再反推钳制后有效缩放，下面的位置公式用同一缩放，
+                            // 保证撞到上下限时窗口不漂移。
+                            val rawScale = pointerDistance(event) / initDist
                             val ratio = if (initHeight > 0) initHeight.toFloat() / initWidth else 9f / 16f
-                            val newH = (newW * ratio).roundToInt()
-                            manager.updateSize(newW, newH)
+                            var newW = (initWidth * rawScale).roundToInt().coerceIn(160, 1080)
+                            val effScale = newW.toFloat() / initWidth
+                            var newH = (initHeight * effScale).roundToInt().coerceAtLeast(1)
+                            if (newH < 1) { newH = 1; newW = (newH / ratio).roundToInt().coerceAtLeast(1) }
+                            // 位置：起始基线绝对计算，一步到位，无累积：
+                            //   新左上 = 初始左上 + (当前中点 - 初始中点) - (新尺寸-初始尺寸)*锚点比例
+                            // 中点一律取屏幕绝对坐标，基线与每帧同源同尺（见 screenX/screenY 注释）；
+                            // API<29 时传的 winX/winY 是「本帧 updateViewLayout 之前」的 params——
+                            // getX(i) 相对窗左上恢复出屏幕中点，与基线相减得手指真实位移，与
+                            // 窗口自身被移动的量无关、不存在逐帧迭代，公式天然闭合。
+                            val cur = manager.layoutParamsCopy() ?: return
+                            val midX = (screenX(event, 0, cur.x) + screenX(event, 1, cur.x)) / 2f
+                            val midY = (screenY(event, 0, cur.y) + screenY(event, 1, cur.y)) / 2f
+                            val dMidX = midX - initMidX
+                            val dMidY = midY - initMidY
+                            val newX = initWinX + dMidX.roundToInt() - ((newW - initWidth) * anchorFx).roundToInt()
+                            val newY = initWinY + dMidY.roundToInt() - ((newH - initHeight) * anchorFy).roundToInt()
+                            manager.updateWindow(newW, newH, newX, newY)
                         }
                     } else {
                         val dx = event.rawX - downRawX
