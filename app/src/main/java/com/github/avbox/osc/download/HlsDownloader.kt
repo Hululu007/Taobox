@@ -264,9 +264,10 @@ class HlsDownloader(
                         // 慢节点熔断：host 被拉黑时原地换清单内最快节点；计时上报
                         val url = HlsHostRouter.reroute(seg.url, routedHosts)
                         val t0 = System.currentTimeMillis()
-                        runCatching { fetchSegmentBytes(seg.copy(url = url), keyCache) }
+                        val r = runCatching { fetchSegmentBytes(seg.copy(url = url), keyCache) }
                             .onSuccess { HlsHostRouter.record(hostOf(url), System.currentTimeMillis() - t0) }
                             .onFailure { HlsHostRouter.record(hostOf(url), 30_000) }
+                        r.getOrNull()
                     }
                     pending[submitted] = future
                     submitted++
