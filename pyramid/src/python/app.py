@@ -7,6 +7,16 @@ from urllib import parse
 import json
 import sys
 import crypto_protocol_dh
+
+# 通用过盾：全局 requests 钩子（Guard 加固源不走 base.fetch，必须在 requests 层拦）
+try:
+    from base.shield import install_global
+    install_global()
+except Exception as _shield_err:
+    try:
+        print('shield install failed:', repr(_shield_err)[:120])
+    except Exception:
+        pass
 sys.dont_write_bytecode = True
 
 PLUGIN_DOWNLOAD_TIMEOUT = 20

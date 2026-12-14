@@ -87,6 +87,57 @@ def solve_shield(url):
         return None
 
 
+def _merge_cookies(existing, cookie):
+    merged = dict(existing or {})
+    for kv in cookie.split(';'):
+        kv = kv.strip()
+        if '=' in kv:
+            k, v = kv.split('=', 1)
+            merged[k] = v
+    return merged
+
+
+def install_global():
+    """全局 requests 过盾钩子：patch Session.request，覆盖所有 py 源的所有请求
+    （无论源是否走 base Spider.fetch——立播等 Guard 加固源自带请求实现也逃不掉）。
+    stream=True（分片流式下载）跳过，避免干扰下载流。幂等。"""
+    import requests
+
+    if getattr(requests.Session, '_shield_patched', False):
+        return
+    orig = requests.Session.request
+
+    def patched(self, method, url, **kw):
+        rsp = orig(self, method, url, **kw)
+        try:
+            if kw.get('stream') or not isinstance(getattr(rsp, 'status_code', None), int):
+                return rsp
+            body = ''
+            try:
+                body = rsp.text[:4096]
+            except Exception:
+                pass
+            if not looks_like_shield(rsp.status_code, body):
+                return rsp
+            _diag('global hit %s code=%s bodyLen=%s url=%s' % (method, rsp.status_code, len(body), str(url)[:80]))
+            cookie = solve_shield(getattr(rsp, 'url', None) or url)
+            if not cookie:
+                _diag('global solve failed')
+                return rsp
+            kw2 = dict(kw)
+            kw2['cookies'] = _merge_cookies(kw.get('cookies'), cookie)
+            retry = orig(self, method, url, **kw2)
+            _diag('global retry code=%s len=%s' % (retry.status_code, len(getattr(retry, 'text', '') or '') if not kw.get('stream') else -1))
+            return retry
+        except Exception as e:
+            _diag('global hook error ' + repr(e)[:100])
+            return rsp
+
+    requests.Session.request = patched
+    requests.Session._shield_patched = True
+    _diag('global patch installed')
+
+
 def fetch_with_shield(url, headers=None, cookies=None, params=None, timeout=15,
                       verify=True, stream=False, allow_redirects=True):
     """requests.get 的过盾包装：先正常请求，撞盾自动求解重试。返回 requests Response。"""
