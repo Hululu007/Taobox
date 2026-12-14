@@ -176,7 +176,6 @@ dependencies {
     implementation(libs.coil.network.okhttp)
     implementation(libs.materialkolor)
     implementation(project(":libs:backdrop"))
-    implementation(project(":libs:tlsfp"))
     implementation(libs.capsule)
 
     coreLibraryDesugaring(libs.desugar.jdk.libs)
