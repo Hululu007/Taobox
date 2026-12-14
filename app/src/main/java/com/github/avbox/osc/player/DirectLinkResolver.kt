@@ -115,8 +115,17 @@ object DirectLinkResolver {
             return null
         }
         val headers = HashMap<String, String>()
-        json.optJSONObject("header")?.let { obj ->
-            obj.keys().forEach { k -> headers[k] = obj.optString(k, "") }
+        // 源站 header 可能是 JSONObject 也可能是 JSON 字符串（花生等源实测是字符串），
+        // 只认对象会丢 Referer/UA → 防盗链 CDN 全部 403
+        when (val h = json.opt("header")) {
+            is JSONObject -> h.keys().forEach { k -> headers[k] = h.optString(k, "") }
+            is String -> {
+                if (h.isNotBlank()) {
+                    runCatching { JSONObject(h) }.getOrNull()?.let { obj ->
+                        obj.keys().forEach { k -> headers[k] = obj.optString(k, "") }
+                    }
+                }
+            }
         }
         if (headers.isEmpty()) headers.putAll(headersOf(sourceKey))
         return Resolved(combined, headers)
