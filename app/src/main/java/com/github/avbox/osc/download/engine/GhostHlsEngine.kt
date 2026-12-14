@@ -83,7 +83,7 @@ class GhostHlsEngine(private val headers: Map<String, String>) {
         val segments = playlist.segments
         if (segments.isEmpty()) throw IllegalStateException("empty playlist")
         out.parentFile?.mkdirs()
-        val tmp = File(out.parentFile, out.name + ".ghost.tmp")
+        // 直接写 out（调用方已传 .tmp 路径）；再套一层 ghost.tmp 会让取消清目录逻辑失效
         val concurrency = threads.coerceIn(2, 16).coerceAtMost(segments.size)
         val pieces = segments.map { Piece(it.index, it.url, it.keyLine) }
         val queue = java.util.concurrent.ConcurrentLinkedQueue<Piece>().apply { addAll(pieces) }
@@ -105,6 +105,11 @@ class GhostHlsEngine(private val headers: Map<String, String>) {
                         var ok = false
                         while (!ok && p.retries < MAX_RETRIES && !isCanceled()) {
                             try {
+                                // 背压：按序写盘消费不过来时（快 worker 攒片），等写盘消化再下，
+                                // 否则大清单（1533 片）会把分片字节数组堆爆内存
+                                while (ready.size >= concurrency * 2 && !isCanceled()) {
+                                    Thread.sleep(50)
+                                }
                                 val data = HttpFetch.bytes(p.url, headers)
                                 val dec = decrypt(data, p.keyLine, p.index)
                                 ready.put(p.index, dec)
@@ -161,7 +166,6 @@ class GhostHlsEngine(private val headers: Map<String, String>) {
         } finally {
             stop.set(true)
             pool.shutdownNow()
-            runCatching { tmp.delete() }
         }
         val failedCount = pieces.count { it.failed }
         if (failedCount > 0) {
