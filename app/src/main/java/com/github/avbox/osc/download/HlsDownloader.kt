@@ -259,6 +259,11 @@ class HlsDownloader(
                 if (isCanceled()) return -1
                 // 补满并发窗口
                 while (submitted < segments.size && pending.size < window) {
+                    if (isCanceled()) {
+                        // 暂停/取消：立即撤掉未完成分片，窗口存量尽快收尾
+                        pending.values.forEach { it.cancel(true) }
+                        return -1
+                    }
                     val seg = segments[submitted]
                     val future = completion.submit {
                         // 慢节点熔断：host 被拉黑时原地换清单内最快节点；计时上报
@@ -277,10 +282,41 @@ class HlsDownloader(
                 com.github.avbox.osc.util.DiagLog.i("CACHE", "hls waiting idx=$nextWrite submitted=$submitted window=$window")
                 val result = try {
                     // 安全取：理论上 submitted 循环保证 pending 覆盖 nextWrite，
-                    // 防御性处理避免任何不一致直接 NPE 崩任务
-                    pending.remove(nextWrite)?.get() ?: throw IllegalStateException(
+                    // 防御性处理避免任何不一致直接 NPE 崩任务。
+                    // 暂停/取消响应性：分批等待（每 250ms 醒来查一次 isCanceled），
+                    // 否则 pause 后要等窗口内存量片全部下完才停（实测 38 秒），
+                    // UI 卡"下载中无进度无速度"，继续任务也因旧协程未退出而排队。
+                    val fut = pending.remove(nextWrite) ?: throw IllegalStateException(
                         "future missing for idx=$nextWrite submitted=$submitted",
                     )
+                    var waited = 0L
+                    var done: Result? = null
+                    var lastFailure: Throwable? = null
+                    while (done == null) {
+                        if (isCanceled()) {
+                            fut.cancel(true)
+                            return -1
+                        }
+                        try {
+                            done = fut.get(250, TimeUnit.MILLISECONDS)
+                        } catch (e: java.util.concurrent.TimeoutException) {
+                            waited += 250
+                            if (waited > 120_000L) {
+                                fut.cancel(true)
+                                throw IllegalStateException("segment wait timeout idx=$nextWrite")
+                            }
+                        } catch (e: java.util.concurrent.ExecutionException) {
+                            lastFailure = e.cause ?: e
+                            break
+                        }
+                    }
+                    if (done == null) {
+                        // 分片失败（ExecutionException）：走既有 skip 语义
+                        com.github.avbox.osc.util.DiagLog.i("CACHE", "hls skip idx=$nextWrite reason=${lastFailure?.message?.take(80)}")
+                        null
+                    } else {
+                        done
+                    }
                 } catch (e: java.util.concurrent.ExecutionException) {
                     com.github.avbox.osc.util.DiagLog.i("CACHE", "hls skip idx=$nextWrite reason=${e.cause?.message?.take(80)}")
                     null
