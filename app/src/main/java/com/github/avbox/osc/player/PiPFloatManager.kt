@@ -598,22 +598,6 @@ object PiPFloatManager {
         }
 
         /**
-         * 双指手势基准：指距 + 初始尺寸 + 锚点。
-         * 锚点 = 两指中点（raw 屏幕）在窗口内的相对位置：
-         *   anchor = (midRaw - 窗口位置) / 初始尺寸 —— 全 raw/params 坐标系，无混用。
-         */
-        private fun beginPinch(event: MotionEvent) {
-            initDist = pointerDistance(event)
-            val p = manager.layoutParamsCopy() ?: return
-            initWidth = p.width
-            initHeight = p.height
-            val midScreenX = (pointerScreenX(event, 0, p.x) + pointerScreenX(event, 1, p.x)) / 2f
-            val midScreenY = (pointerScreenY(event, 0, p.y) + pointerScreenY(event, 1, p.y)) / 2f
-            anchorFx = ((midScreenX - p.x) / initWidth.coerceAtLeast(1)).coerceIn(0f, 1f)
-            anchorFy = ((midScreenY - p.y) / initHeight.coerceAtLeast(1)).coerceIn(0f, 1f)
-        }
-
-        /**
          * 分指屏幕坐标：getX(i) 是相对本窗口的坐标，+ 窗口位置（gravity TOP|START，
          * params.x/y 即窗口左上的屏幕位置）= 屏幕坐标。全 API 级别可用，无 getRawX(i) 依赖。
          */
