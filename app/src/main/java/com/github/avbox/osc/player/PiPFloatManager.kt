@@ -555,14 +555,16 @@ object PiPFloatManager {
                             val newW = (initWidth * scale).roundToInt().coerceIn(160, 1080)
                             val ratio = if (initHeight > 0) initHeight.toFloat() / initWidth else 9f / 16f
                             val newH = (newW * ratio).roundToInt()
-                            // 跟手缩放+拖动一体：全程 raw 坐标，每帧基于「初始窗口位置」一次算出，
-                            // 不用当前 params 迭代（上版用 getX+params 混两个坐标系 → 位置发散乱跳）
-                            // 数学：缩放后窗口保持「两指中点在窗口内的相对位置 anchor 不变」：
-                            //   新窗口位置 = 中点raw - anchor*新尺寸；中点随手指移动 = 拖动
-                            val midRawX = (rawX(event, 0) + rawX(event, 1)) / 2f
-                            val midRawY = (rawY(event, 0) + rawY(event, 1)) / 2f
-                            val newX = midRawX - anchorFx * newW
-                            val newY = midRawY - anchorFy * newH
+                            // 跟手缩放+拖动一体：单一坐标系（屏幕 = 窗口位置 + 窗口内 getX）。
+                            // 中点屏幕坐标用「当前窗口位置」还原（窗口每帧被我们移动，getX 随之变，
+                            // 用初始值会漂移）；位置每帧直接算绝对值，单步计算无迭代发散：
+                            //   新位置 = 中点屏幕 - anchor*新尺寸（anchor=中点在初始窗口内的相对位置）
+                            // 中点随手指移动 = 拖动；newW 变 = 锚点缩放
+                            val cur = manager.layoutParamsCopy() ?: return
+                            val midScreenX = (pointerScreenX(event, 0, cur.x) + pointerScreenX(event, 1, cur.x)) / 2f
+                            val midScreenY = (pointerScreenY(event, 0, cur.y) + pointerScreenY(event, 1, cur.y)) / 2f
+                            val newX = midScreenX - anchorFx * newW
+                            val newY = midScreenY - anchorFy * newH
                             manager.updateSize(newW, newH)
                             manager.updatePosition(newX.roundToInt(), newY.roundToInt())
                         }
@@ -605,25 +607,33 @@ object PiPFloatManager {
             val p = manager.layoutParamsCopy() ?: return
             initWidth = p.width
             initHeight = p.height
-            val midRawX = (rawX(event, 0) + rawX(event, 1)) / 2f
-            val midRawY = (rawY(event, 0) + rawY(event, 1)) / 2f
-            anchorFx = ((midRawX - p.x) / initWidth.coerceAtLeast(1)).coerceIn(0f, 1f)
-            anchorFy = ((midRawY - p.y) / initHeight.coerceAtLeast(1)).coerceIn(0f, 1f)
+            val midScreenX = (pointerScreenX(event, 0, p.x) + pointerScreenX(event, 1, p.x)) / 2f
+            val midScreenY = (pointerScreenY(event, 0, p.y) + pointerScreenY(event, 1, p.y)) / 2f
+            anchorFx = ((midScreenX - p.x) / initWidth.coerceAtLeast(1)).coerceIn(0f, 1f)
+            anchorFy = ((midScreenY - p.y) / initHeight.coerceAtLeast(1)).coerceIn(0f, 1f)
         }
 
-        /** 兼容 API 24：getRawX(pointer) 是 API 29+，低版本用 getX+窗口位置推 raw。 */
-        private fun rawX(e: MotionEvent, i: Int): Float {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                return e.getRawX(i)
-            }
-            return e.getX(i) + (manager.layoutParamsCopy()?.x ?: 0f)
-        }
+        /**
+         * 分指屏幕坐标：getX(i) 是相对本窗口的坐标，+ 窗口位置（gravity TOP|START，
+         * params.x/y 即窗口左上的屏幕位置）= 屏幕坐标。全 API 级别可用，无 getRawX(i) 依赖。
+         */
+        private fun pointerScreenX(e: MotionEvent, i: Int, winX: Int): Float = e.getX(i) + winX
 
-        private fun rawY(e: MotionEvent, i: Int): Float {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                return e.getRawY(i)
-            }
-            return e.getY(i) + (manager.layoutParamsCopy()?.y ?: 0f)
+        private fun pointerScreenY(e: MotionEvent, i: Int, winY: Int): Float = e.getY(i) + winY
+
+        /**
+         * 双指手势基准：指距 + 初始尺寸 + 锚点。
+         * 锚点 = 两指中点（屏幕坐标）在窗口内的相对位置——单一坐标系。
+         */
+        private fun beginPinch(event: MotionEvent) {
+            initDist = pointerDistance(event)
+            val p = manager.layoutParamsCopy() ?: return
+            initWidth = p.width
+            initHeight = p.height
+            val midScreenX = (pointerScreenX(event, 0, p.x) + pointerScreenX(event, 1, p.x)) / 2f
+            val midScreenY = (pointerScreenY(event, 0, p.y) + pointerScreenY(event, 1, p.y)) / 2f
+            anchorFx = ((midScreenX - p.x) / initWidth.coerceAtLeast(1)).coerceIn(0f, 1f)
+            anchorFy = ((midScreenY - p.y) / initHeight.coerceAtLeast(1)).coerceIn(0f, 1f)
         }
 
         private fun pointerDistance(e: MotionEvent): Float {
