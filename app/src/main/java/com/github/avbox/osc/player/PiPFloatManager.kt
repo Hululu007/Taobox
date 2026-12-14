@@ -549,13 +549,14 @@ object PiPFloatManager {
         private var initMidY = 0f
         private var anchorFx = 0.5f
         private var anchorFy = 0.5f
-
-        /** 第 i 指屏幕绝对坐标：API29+ 直接 getRawX(i)；低版本在基线时刻用 getX(i)+窗位置（同刻绝对量）。 */
-        private fun screenX(e: MotionEvent, i: Int, winX: Int): Float =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) e.getRawX(i) else e.getX(i) + winX
-
-        private fun screenY(e: MotionEvent, i: Int, winY: Int): Float =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) e.getRawY(i) else e.getY(i) + winY
+        // 低版本（API<29 无 getRawX(i) 数组重载）专用：基线时刻的 getX 中点与锚点；
+        // MOVE 帧只累加手指相对位移（screenX 差值），不读取任何逐帧变化的窗位置。
+        private var initLocalMidX = 0f
+        private var initLocalMidY = 0f
+        private var lastLocalMidX = 0f
+        private var lastLocalMidY = 0f
+        private var pinchDeltaX = 0f
+        private var pinchDeltaY = 0f
 
         /**
          * 双指基线快照：指距、初始尺寸、初始位置、初始中点、锚点全部取同一时刻值。
@@ -569,8 +570,20 @@ object PiPFloatManager {
             initHeight = p.height
             initWinX = p.x
             initWinY = p.y
-            initMidX = (screenX(event, 0, p.x) + screenX(event, 1, p.x)) / 2f
-            initMidY = (screenY(event, 0, p.y) + screenY(event, 1, p.y)) / 2f
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                initMidX = (event.getRawX(0) + event.getRawX(1)) / 2f
+                initMidY = (event.getRawY(0) + event.getRawY(1)) / 2f
+            } else {
+                // 低版本：基线时刻 getX(i)+窗位置同刻求值即真屏幕中点；同时记 getX 中点作增量原点。
+                initMidX = (event.getX(0) + event.getX(1)) / 2f + initWinX
+                initMidY = (event.getY(0) + event.getY(1)) / 2f + initWinY
+                initLocalMidX = (event.getX(0) + event.getX(1)) / 2f
+                initLocalMidY = (event.getY(0) + event.getY(1)) / 2f
+                lastLocalMidX = initLocalMidX
+                lastLocalMidY = initLocalMidY
+                pinchDeltaX = 0f
+                pinchDeltaY = 0f
+            }
             anchorFx = if (initWidth > 0) ((initMidX - initWinX) / initWidth).coerceIn(0f, 1f) else 0.5f
             anchorFy = if (initHeight > 0) ((initMidY - initWinY) / initHeight).coerceIn(0f, 1f) else 0.5f
         }
@@ -607,17 +620,28 @@ object PiPFloatManager {
                             val effScale = newW.toFloat() / initWidth
                             var newH = (initHeight * effScale).roundToInt().coerceAtLeast(1)
                             if (newH < 1) { newH = 1; newW = (newH / ratio).roundToInt().coerceAtLeast(1) }
-                            // 位置：起始基线绝对计算，一步到位，无累积：
+                            // 位置：起始基线绝对计算，一步到位：
                             //   新左上 = 初始左上 + (当前中点 - 初始中点) - (新尺寸-初始尺寸)*锚点比例
-                            // 中点一律取屏幕绝对坐标，基线与每帧同源同尺（见 screenX/screenY 注释）；
-                            // API<29 时传的 winX/winY 是「本帧 updateViewLayout 之前」的 params——
-                            // getX(i) 相对窗左上恢复出屏幕中点，与基线相减得手指真实位移，与
-                            // 窗口自身被移动的量无关、不存在逐帧迭代，公式天然闭合。
-                            val cur = manager.layoutParamsCopy() ?: return
-                            val midX = (screenX(event, 0, cur.x) + screenX(event, 1, cur.x)) / 2f
-                            val midY = (screenY(event, 0, cur.y) + screenY(event, 1, cur.y)) / 2f
-                            val dMidX = midX - initMidX
-                            val dMidY = midY - initMidY
+                            // API29+：中点取屏幕绝对坐标（getRawX(i)），与基线同源同尺。
+                            // API<29：逐帧只累加手指相对位移（当前 getX 中点 - 上帧 getX 中点），
+                            // 位移本身与窗位置无关；绝不读逐帧变化的 params，避免旧版迭代漂移。
+                            val dMidX: Float
+                            val dMidY: Float
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                val midX = (event.getRawX(0) + event.getRawX(1)) / 2f
+                                val midY = (event.getRawY(0) + event.getRawY(1)) / 2f
+                                dMidX = midX - initMidX
+                                dMidY = midY - initMidY
+                            } else {
+                                val localMidX = (event.getX(0) + event.getX(1)) / 2f
+                                val localMidY = (event.getY(0) + event.getY(1)) / 2f
+                                pinchDeltaX += localMidX - lastLocalMidX
+                                pinchDeltaY += localMidY - lastLocalMidY
+                                lastLocalMidX = localMidX
+                                lastLocalMidY = localMidY
+                                dMidX = pinchDeltaX
+                                dMidY = pinchDeltaY
+                            }
                             val newX = initWinX + dMidX.roundToInt() - ((newW - initWidth) * anchorFx).roundToInt()
                             val newY = initWinY + dMidY.roundToInt() - ((newH - initHeight) * anchorFy).roundToInt()
                             manager.updateWindow(newW, newH, newX, newY)
