@@ -41,6 +41,12 @@ object ShieldBridge {
         return c.cookie
     }
 
+    /** py 侧诊断日志入口（shield.py 观测用，Chaquopy 桥）。 */
+    @JvmStatic
+    fun diag(msg: String) {
+        DiagLog.i(TAG, msg)
+    }
+
     /**
      * 求解指定 URL 的通行 cookie（Chaquopy 静态方法，py 直接调）。
      * 成功返回 cookie 串；失败返回 null（py 侧原样返回响应）。

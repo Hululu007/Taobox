@@ -14,22 +14,39 @@ import json
 # Java 桥延迟加载（Chaquopy 环境才有；桌面调试自动降级为"不过盾"）
 _bridge = None
 _bridge_tried = False
+_diag_ok = False
+
+
+def _diag(msg):
+    """诊断日志：经 Java 桥写 diag.log，失败静默（桌面调试）。"""
+    global _diag_ok
+    if not _diag_ok:
+        return
+    try:
+        _bridge.diag('py: ' + msg)
+    except Exception:
+        pass
 
 
 def _get_bridge():
-    global _bridge, _bridge_tried
+    global _bridge, _bridge_tried, _diag_ok
     if _bridge_tried:
         return _bridge
     _bridge_tried = True
     try:
         from com.github.avbox.osc.net import ShieldBridge  # Chaquopy 静态桥
         _bridge = ShieldBridge
-    except Exception:
+        _diag_ok = True
+        _diag('bridge loaded ok')
+    except Exception as e:
         try:
             import jnius  # 兼容 pyjnius（若运行时提供）
             _bridge = jnius.autoclass('com.github.avbox.osc.net.ShieldBridge')
-        except Exception:
+            _diag_ok = True
+            _diag('bridge loaded via pyjnius')
+        except Exception as e2:
             _bridge = None
+            _diag('bridge load failed: ' + repr(e)[:80] + ' / ' + repr(e2)[:80])
     return _bridge
 
 
@@ -43,11 +60,14 @@ _SHIELD_CODES = (403, 503, 412, 429)
 
 
 def looks_like_shield(status, body):
-    """盾特征判定：限频码 + 特征串或空体。"""
+    """盾特征判定：限频码+特征串/空体，或 200 空体（HTML 详情页不可能空=异常）。"""
     try:
-        if int(status) not in _SHIELD_CODES:
-            return False
+        code = int(status)
     except Exception:
+        return False
+    if code == 200:
+        return not body  # 200 空响应体：网页爬取场景必是异常（盾空页/掐流）
+    if code not in _SHIELD_CODES:
         return False
     if not body:
         return True
@@ -71,6 +91,8 @@ def fetch_with_shield(url, headers=None, cookies=None, params=None, timeout=15,
                       verify=True, stream=False, allow_redirects=True):
     """requests.get 的过盾包装：先正常请求，撞盾自动求解重试。返回 requests Response。"""
     import requests
+    _get_bridge()
+    _diag('fetch ' + url[:80])
     rsp = requests.get(url, params=params, cookies=cookies, headers=headers,
                        timeout=timeout, verify=verify, stream=stream,
                        allow_redirects=allow_redirects)
@@ -84,9 +106,11 @@ def fetch_with_shield(url, headers=None, cookies=None, params=None, timeout=15,
     if not looks_like_shield(rsp.status_code, body):
         return rsp
 
+    _diag('shield hit code=%s bodyLen=%s url=%s' % (rsp.status_code, len(body), url[:80]))
     # 撞盾：求解（页面 cookie 与 URL 绑定，必须用同一 URL）
     cookie = solve_shield(rsp.url if rsp.url else url)
     if not cookie:
+        _diag('solve failed / no cookie')
         return rsp
 
     merged = dict(cookies or {})
@@ -100,6 +124,8 @@ def fetch_with_shield(url, headers=None, cookies=None, params=None, timeout=15,
                              timeout=timeout, verify=verify, stream=stream,
                              allow_redirects=allow_redirects)
         retry.encoding = 'utf-8'
+        _diag('retry after solve code=%s len=%s' % (retry.status_code, len(retry.text or '')))
         return retry
-    except Exception:
+    except Exception as e:
+        _diag('retry error ' + repr(e)[:80])
         return rsp
