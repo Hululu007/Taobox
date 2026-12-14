@@ -56,9 +56,20 @@ object PiPFloatManager {
         val view = floatView ?: return
         params.width = width.coerceAtLeast(1)
         params.height = height.coerceAtLeast(1)
-        params.x = x.coerceIn(0, view.maxX)
-        params.y = y.coerceIn(0, view.maxY)
+        // 边界用【本次传入的新尺寸】算（view.maxX/maxY 基于 measuredWidth 是旧值，
+        // 缩放时每帧裁剪量不同 = 乱跳的根源）
+        params.x = x.coerceIn(0, (liveScreenX() - width).coerceAtLeast(0))
+        params.y = y.coerceIn(0, (liveScreenY() - height).coerceAtLeast(0))
         windowManager?.updateViewLayout(view, params)
+    }
+
+    private fun liveScreenX(): Int = liveScreenPoint().x
+    private fun liveScreenY(): Int = liveScreenPoint().y
+
+    /** 实时屏幕尺寸（与 FloatWindowView.liveScreen 同源：DisplayManager 不冻结）。 */
+    private fun liveScreenPoint(): android.graphics.Point {
+        floatView?.let { return it.liveScreen }
+        return android.graphics.Point(1080, 2448)
     }
 
     fun updatePosition(x: Int, y: Int) {
@@ -306,7 +317,7 @@ object PiPFloatManager {
         // 不用 Application context（非 visual，.display 会抛异常）。
         // 拖动边界用系统级 Display 的实时尺寸（DisplayManager.getDisplay，不依赖
         // Activity context——home 后 Activity displayMetrics/display 都可能冻结在横屏值）。
-        private val liveScreen: android.graphics.Point
+        internal val liveScreen: android.graphics.Point
             get() {
                 val dmr = context.applicationContext.getSystemService(Context.DISPLAY_SERVICE)
                     as? android.hardware.display.DisplayManager
@@ -323,9 +334,7 @@ object PiPFloatManager {
                 return android.graphics.Point(dm.widthPixels, dm.heightPixels)
             }
         val maxX: Int get() = (liveScreen.x - measuredWidth).coerceAtLeast(0)
-        val maxY: Int get() = (liveScreen.y - measuredHeight).coerceAtLeast(0)
-
-        private val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+        val maxY: Int get() = (liveScreen.y - measuredHeight).coerceAtLeast(0)        private val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop
         private val mainHandler = Handler(Looper.getMainLooper())
         private var hideControlsRunnable: Runnable? = null
 

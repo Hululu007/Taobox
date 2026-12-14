@@ -210,8 +210,15 @@ class HlsDownloader(
             val savedContig = parts.getOrNull(2)?.toLongOrNull() ?: 0L
             val savedBytes = parts.getOrNull(3)?.toLongOrNull() ?: -1L
             val fp = runCatching {
+                // 稳定键指纹：token 型清单（getM3u8 重解析）首片 URL 的 query/token 全变
+                // 但分片序一致——用 host+path 指纹才允许续传（bytesMatch 仍严格校验防错位）
+                val first = segments.first().url
+                val stable = runCatching {
+                    val u = java.net.URL(first)
+                    "${u.protocol}://${u.host}${u.path}"
+                }.getOrDefault(first.substringBefore('?'))
                 java.security.MessageDigest.getInstance("MD5")
-                    .digest((segments.size.toString() + "|" + segments.first().url).toByteArray())
+                    .digest((segments.size.toString() + "|" + stable).toByteArray())
                     .joinToString("") { "%02x".format(it) }.take(16)
             }.getOrDefault("")
             val bytesMatch = savedBytes == target.length()
@@ -345,8 +352,13 @@ class HlsDownloader(
                 // 字节数与分片数同时记录，恢复时二者必须与 tmp 实际长度/playlist 双重吻合才续传
                 if (resumeState != null) {
                     runCatching {
+                        val first = segments.first().url
+                        val stable = runCatching {
+                            val u = java.net.URL(first)
+                            "${u.protocol}://${u.host}${u.path}"
+                        }.getOrDefault(first.substringBefore('?'))
                         val fp = java.security.MessageDigest.getInstance("MD5")
-                            .digest((segments.size.toString() + "|" + segments.first().url).toByteArray())
+                            .digest((segments.size.toString() + "|" + stable).toByteArray())
                             .joinToString("") { "%02x".format(it) }.take(16)
                         resumeState.writeText("${segments.size}|$fp|${nextWrite + 1}|$now")
                     }
