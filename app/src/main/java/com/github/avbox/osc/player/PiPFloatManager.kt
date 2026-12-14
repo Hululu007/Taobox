@@ -172,7 +172,10 @@ object PiPFloatManager {
         // 窗口宽基于屏幕短边（横竖屏小窗一样大），高按视频真实比例。
         val shortSide = minOf(screenW, screenH)
         val w = (shortSide * 0.62f).toInt()
-        val ratio = if (videoW > 0 && videoH > 0) videoH.toFloat() / videoW else 9f / 16f
+        // 视频比例钳制：videoSize 可能是横屏视图尺寸（2448x1080）而非真实视频尺寸，
+        // ratio=0.44 会建出扁平窗。钳到 0.45(竖屏上限)..2.2(超宽)，异常输入归 16:9
+        val rawRatio = if (videoW > 0 && videoH > 0) videoH.toFloat() / videoW else 9f / 16f
+        val ratio = if (rawRatio in 0.45f..2.2f) rawRatio else 9f / 16f
         val minH = (w * 0.4f).toInt()
         val maxH = maxOf((screenH * 0.5f).toInt(), minH)
         val h = (w * ratio).roundToInt().coerceIn(minH, maxH)
@@ -527,9 +530,7 @@ object PiPFloatManager {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     if (event.pointerCount >= 2) {
-                        initDist = pointerDistance(event)
-                        initWidth = layoutParamsCopy()?.width ?: 0
-                        initHeight = layoutParamsCopy()?.height ?: 0
+                        beginPinch(event)
                     } else {
                         downRawX = event.rawX
                         downRawY = event.rawY
@@ -540,9 +541,7 @@ object PiPFloatManager {
                 MotionEvent.ACTION_POINTER_DOWN -> {
                     // 第二指落下：初始化缩放基准（ACTION_DOWN 时只有单指，不会进双指分支）
                     if (event.pointerCount >= 2) {
-                        initDist = pointerDistance(event)
-                        initWidth = layoutParamsCopy()?.width ?: 0
-                        initHeight = layoutParamsCopy()?.height ?: 0
+                        beginPinch(event)
                         moved = true // 防止缩放结束抬手误判单击
                     }
                 }
@@ -552,10 +551,18 @@ object PiPFloatManager {
                         if (initDist > 0f && initWidth > 0) {
                             val scale = pointerDistance(event) / initDist
                             val newW = (initWidth * scale).roundToInt().coerceIn(160, 1080)
-                            // 保持当前宽高比缩放（不再强制 16:9）
                             val ratio = if (initHeight > 0) initHeight.toFloat() / initWidth else 9f / 16f
                             val newH = (newW * ratio).roundToInt()
+                            // 跟手缩放+拖动一体：全程 raw 坐标，每帧基于「初始窗口位置」一次算出，
+                            // 不用当前 params 迭代（上版用 getX+params 混两个坐标系 → 位置发散乱跳）
+                            // 数学：缩放后窗口保持「两指中点在窗口内的相对位置 anchor 不变」：
+                            //   新窗口位置 = 中点raw - anchor*新尺寸；中点随手指移动 = 拖动
+                            val midRawX = (rawX(event, 0) + rawX(event, 1)) / 2f
+                            val midRawY = (rawY(event, 0) + rawY(event, 1)) / 2f
+                            val newX = midRawX - anchorFx * newW
+                            val newY = midRawY - anchorFy * newH
                             manager.updateSize(newW, newH)
+                            manager.updatePosition(newX.roundToInt(), newY.roundToInt())
                         }
                     } else {
                         val dx = event.rawX - downRawX
@@ -585,6 +592,37 @@ object PiPFloatManager {
                 }
             }
         }
+
+        /**
+         * 双指手势基准：指距 + 初始尺寸 + 锚点。
+         * 锚点 = 两指中点（raw 屏幕）在窗口内的相对位置：
+         *   anchor = (midRaw - 窗口位置) / 初始尺寸 —— 全 raw/params 坐标系，无混用。
+         */
+        private fun beginPinch(event: MotionEvent) {
+            initDist = pointerDistance(event)
+            val p = manager.layoutParamsCopy() ?: return
+            initWidth = p.width
+            initHeight = p.height
+            val midRawX = (rawX(event, 0) + rawX(event, 1)) / 2f
+            val midRawY = (rawY(event, 0) + rawY(event, 1)) / 2f
+            anchorFx = ((midRawX - p.x) / initWidth.coerceAtLeast(1)).coerceIn(0f, 1f)
+            anchorFy = ((midRawY - p.y) / initHeight.coerceAtLeast(1)).coerceIn(0f, 1f)
+        }
+
+        /** 兼容 API 24：getRawX(pointer) 是 API 29+，低版本用 getX+窗口位置推 raw。 */
+        private fun rawX(e: MotionEvent, i: Int): Float =
+            if (Build.VERSION.SDK_INT >= 29) {
+                e.getRawX(i)
+            } else {
+                e.getX(i) + (manager.layoutParamsCopy()?.x ?: 0f)
+            }
+
+        private fun rawY(e: MotionEvent, i: Int): Float =
+            if (Build.VERSION.SDK_INT >= 29) {
+                e.getRawY(i)
+            } else {
+                e.getY(i) + (manager.layoutParamsCopy()?.y ?: 0f)
+            }
 
         private fun pointerDistance(e: MotionEvent): Float {
             val dx = e.getX(0) - e.getX(1)
