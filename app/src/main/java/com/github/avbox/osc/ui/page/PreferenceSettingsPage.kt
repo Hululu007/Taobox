@@ -532,7 +532,6 @@ fun PreferenceSettingsScreen(onNavigateBack: () -> Unit) {
                         },
                     )
                 }
-                SettingsCard(SettingsCardPosition.LAST)
             }
 
             Spacer(Modifier.height(28.dp))
