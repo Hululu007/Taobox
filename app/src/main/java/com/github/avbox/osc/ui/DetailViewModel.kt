@@ -1463,7 +1463,17 @@ class DetailViewModel : ViewModel(), TmdbPosterCache {
                     com.github.avbox.osc.util.DiagLog.i("CACHE", "cache resolve fail/timeout $name / $epName")
                     AppLog.i("echo-cache resolve failed/timeout: $name / $epName")
                 } else {
-                    val queued = OfflineStore.enqueue(name, epName, resolved.url, resolved.headers)
+                    // HLS 任务的 token 过期重解析上下文（seriesRawUrl 是 getPlay 的原始入参）
+                    val ctx = com.github.avbox.osc.download.HlsRefreshContext(
+                        vodName = name,
+                        episodeName = epName,
+                        sourceKey = info.sourceKey ?: "",
+                        vodId = info.id ?: "",
+                        playFlag = info.playFlag ?: "",
+                        playIndex = idx,
+                        seriesRawUrl = series.url ?: "",
+                    )
+                    val queued = OfflineStore.enqueue(name, epName, resolved.url, resolved.headers, ctx)
                     com.github.avbox.osc.util.DiagLog.i(
                         "CACHE",
                         "cache resolve ok $name / $epName url=${resolved.url.take(70)} queued=${queued.isNotEmpty()}",

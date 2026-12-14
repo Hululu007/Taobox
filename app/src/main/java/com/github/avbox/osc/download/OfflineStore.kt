@@ -223,7 +223,13 @@ object OfflineStore {
         return HlsDownloader.fingerprint(raw).take(24)
     }
 
-    fun enqueue(vodName: String, episodeName: String, rawUrl: String, headers: Map<String, String>): String {
+    fun enqueue(
+        vodName: String,
+        episodeName: String,
+        rawUrl: String,
+        headers: Map<String, String>,
+        refreshCtx: HlsRefreshContext? = null,
+    ): String {
         // 优先用播放链路解析出的真实地址，NBY- 之类推送码直接下载必失败
         // 播放器的解析地址是一次性签名链接，拿来缓存会拿到失效页面，必须用自己的解析结果
         val resolvedUrl = rawUrl
@@ -258,7 +264,7 @@ object OfflineStore {
             (existing.state == TaskState.PAUSED || existing.state == TaskState.FAILED)
         ) {
             d.markQueued(key)
-            d.put(existing.copy(state = TaskState.QUEUED, url = url, headers = headers, error = null))
+            d.put(existing.copy(state = TaskState.QUEUED, url = url, headers = headers, error = null, refreshCtx = refreshCtx ?: existing.refreshCtx))
             _tasks.value = d.snapshot()
             persistTasks()
             pump()
@@ -276,6 +282,7 @@ object OfflineStore {
                     url = url,
                     headers = headers,
                     fileName = existing.fileName,
+                    refreshCtx = refreshCtx ?: existing.refreshCtx,
                 ),
             )
             _tasks.value = d.snapshot()
@@ -313,6 +320,7 @@ object OfflineStore {
                 headers = headers,
                 fileName = fileName,
                 totalBytes = probedTotal,
+                refreshCtx = if (isHls) refreshCtx else null,
             ),
         )
         _tasks.value = d.snapshot()
@@ -407,7 +415,10 @@ object OfflineStore {
         }
     }
 
-    /** Ghost 并发 HLS：解析+分片抢队列+按序写盘；取消/暂停直接断（无断点，续传走重下）。 */
+    /** HLS 分片 token 集体过期（404 海啸）：触发外层重新解析清单。 */
+    private class HlsTokenExpiredException : IllegalStateException("TOKEN_EXPIRED")
+
+    /** Ghost 并发 HLS：解析+分片抢队列+按序写盘；暂停保留断点；404 海啸自动重解析刷新 token。 */
     private suspend fun downloadHlsGhost(
         d: SegmentedDownloader,
         task: DownloadTask,
@@ -427,6 +438,9 @@ object OfflineStore {
         com.github.avbox.osc.util.DiagLog.i("CACHE", "ghost hls segments=${playlist.segments.size} total=$estimate threads=$threads")
         var lastTs = 0L
         var lastWritten = 0L
+        // 404 海啸检测：token 型源（svip /redirect/<token>）分片令牌集体过期。
+        // 连续 404 达阈值 → 抛 TokenExpired 让外层重新 getPlay 换新清单续下
+        val failCounter = java.util.concurrent.atomic.AtomicInteger(0)
         hls.downloadFast(
             url = task.url,
             out = tmp,
@@ -446,6 +460,16 @@ object OfflineStore {
             },
             isCanceled = { d.isCanceled(task.key) || d.isStopped(task.key) },
             resumeState = File(dir, task.fileName + ".ghost.resume"),
+            onSegmentFailed = { code ->
+                if (code == 404 || code == 410) {
+                    // 连续失败 ≥ 8 片判定 token 集体过期（个别坏片走既有跳过逻辑）
+                    if (failCounter.incrementAndGet() == 8) {
+                        throw HlsTokenExpiredException()
+                    }
+                } else {
+                    failCounter.set(0)
+                }
+            },
         )
         if (d.isCanceled(task.key)) {
             // 取消=彻底作废：清半成品+断点（cancel 会删整个任务目录，这里兜底）
@@ -482,19 +506,50 @@ object OfflineStore {
         try {
             com.github.avbox.osc.util.DiagLog.i("CACHE", "hls parse start ${task.episodeName}")
             if (engineGhost) {
-                val ghostOk = runCatching {
-                    downloadHlsGhost(d, task, hls, dir, out, tmp)
-                }.onFailure {
-                    com.github.avbox.osc.util.DiagLog.i("CACHE", "ghost hls failed: ${it.message?.take(80)} -> fallback hls")
-                }.isSuccess
-                // 取消/暂停后任务目录已删（cancel deleteRecursively）：绝不能再回退拉起已删任务
-                if (d.isCanceled(task.key)) return
-                if (d.isStopped(task.key)) {
-                    d.markExternalPaused(task.key)
-                    return
+                // token 短命源（svip /redirect/<token>）：分片 404 海啸=令牌集体过期，
+                // 用 refreshCtx 重新 getPlay 拿新清单续下（最多 3 次，每次保留已下部分）
+                var ghostOk = false
+                for (attempt in 1..3) {
+                    // 每轮重读任务（token 刷新后 url/headers 已更新）
+                    val current = d.taskOf(task.key) ?: task.copy(url = task.url)
+                    val result = runCatching { downloadHlsGhost(d, current, hls, dir, out, tmp) }
+                        .onFailure {
+                            com.github.avbox.osc.util.DiagLog.i("CACHE", "ghost hls failed: ${it.message?.take(80)}")
+                        }
+                    // 取消/暂停后任务目录已删（cancel deleteRecursively）：绝不能再回退拉起已删任务
+                    if (d.isCanceled(task.key)) return
+                    if (d.isStopped(task.key)) {
+                        d.markExternalPaused(task.key)
+                        return
+                    }
+                    if (result.isSuccess) {
+                        ghostOk = true
+                        break
+                    }
+                    val cause = result.exceptionOrNull()
+                    val tokenExpired = cause is HlsTokenExpiredException ||
+                        cause?.message?.contains("TOKEN_EXPIRED") == true
+                    if (!tokenExpired) break
+                    // token 过期：重新解析刷新 token，按断点续传接着下
+                    val ctx = current.refreshCtx ?: task.refreshCtx
+                    if (ctx == null || ctx.sourceKey.isBlank()) {
+                        com.github.avbox.osc.util.DiagLog.i("CACHE", "token expired but no refreshCtx, cannot refresh")
+                        break
+                    }
+                    com.github.avbox.osc.util.DiagLog.i("CACHE", "token expired, re-resolving attempt=$attempt ${task.episodeName}")
+                    val refreshed = com.github.avbox.osc.player.DirectLinkResolver.resolveById(
+                        ctx.sourceKey, ctx.vodId, ctx.playFlag, ctx.playIndex, ctx.seriesRawUrl,
+                    )
+                    if (refreshed == null) {
+                        com.github.avbox.osc.util.DiagLog.i("CACHE", "re-resolve failed attempt=$attempt")
+                        continue
+                    }
+                    // 更新任务 url/headers；下一轮 downloadHlsGhost 用新清单，
+                    // 已下部分是有效 TS 前缀 + .ghost.resume 断点（新清单分片序一致则续，变了从头）
+                    d.put(current.copy(url = refreshed.url, headers = refreshed.headers, state = TaskState.RUNNING))
                 }
                 if (ghostOk) return
-                // ghost 失败：清半成品，走原 HlsDownloader（下方主路径）
+                // ghost 重解析也失败：清半成品，走原 HlsDownloader（下方主路径）
                 runCatching { tmp.delete() }
             }
             // 302 加固：清单相对路径用响应后的最终 URL 当 base（源嵌套 302 后分片不再 404）

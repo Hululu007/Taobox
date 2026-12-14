@@ -25,6 +25,8 @@ data class DownloadTask(
     val error: String? = null,
     val speedBps: Long = 0L,
     val createdAt: Long = System.currentTimeMillis(),
+    /** HLS 分片 token 过期重解析的上下文（仅 HLS 任务；直链为 null）。 */
+    val refreshCtx: HlsRefreshContext? = null,
 ) {
     val progress: Float
         get() = if (totalBytes <= 0L) 0f else (doneBytes.toDouble() / totalBytes).toFloat().coerceIn(0f, 1f)

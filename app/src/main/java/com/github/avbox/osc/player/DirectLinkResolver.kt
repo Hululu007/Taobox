@@ -87,6 +87,38 @@ object DirectLinkResolver {
         return json.optString("parse", "0") == "1"
     }
 
+    /**
+     * 按 sourceKey/vodId/flag/index 直接解析某集（token 过期刷新用）。
+     * 与 [resolve] 同一条 getPlay 链路，但不依赖 VodInfo 对象。
+     */
+    suspend fun resolveById(
+        sourceKey: String,
+        vodId: String,
+        playFlag: String?,
+        playIndex: Int,
+        seriesRawUrl: String,
+        timeoutMs: Long = 45_000L,
+    ): Resolved? {
+        if (sourceKey.isBlank() || vodId.isBlank() || seriesRawUrl.isBlank()) return null
+        val vm = SourceViewModel()
+        val progressKey = "$sourceKey|$vodId|$playFlag|$playIndex"
+        val result = withTimeoutOrNull(timeoutMs) {
+            val job = scope.launch {
+                runCatching {
+                    vm.getPlay(sourceKey, playFlag, progressKey, seriesRawUrl, null)
+                }.onFailure { AppLog.e("DirectLinkResolver", it) }
+            }
+            val json = runCatching { vm.playResult.flow.first() }.getOrNull()
+            job.cancel()
+            json
+        }
+        if (result == null) {
+            AppLog.i("DirectLinkResolver resolveById timeout for $sourceKey/$vodId#$playIndex")
+            return null
+        }
+        return parseResult(result, sourceKey)
+    }
+
     private fun parseResult(json: JSONObject, sourceKey: String): Resolved? {
         val msg = json.optString("msg", "")
         if (msg.isNotBlank()) {

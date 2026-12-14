@@ -73,6 +73,7 @@ class GhostHlsEngine(private val headers: Map<String, String>) {
      * 下载清单到 out（TS 流按序写盘）。
      * 断点续传：resumeState 记录 总数|清单指纹|连续完成数|字节数（格式对齐老内核），
      * 恢复时指纹一致才续（清单变了=签名过期，自动从头）。
+     * onSegmentFailed(状态码)：分片重试耗尽的最终失败回调（token 过期检测用）。
      * REJECT 语义：解析失败抛 IllegalStateException（调用方回退）。
      */
     fun download(
@@ -82,6 +83,7 @@ class GhostHlsEngine(private val headers: Map<String, String>) {
         onProgress: (written: Long) -> Unit,
         isCanceled: () -> Boolean,
         resumeState: File? = null,
+        onSegmentFailed: (Int) -> Unit = {},
     ) {
         val segments = playlist.segments
         if (segments.isEmpty()) throw IllegalStateException("empty playlist")
@@ -148,6 +150,9 @@ class GhostHlsEngine(private val headers: Map<String, String>) {
                                 if (p.retries >= MAX_RETRIES) {
                                     DiagLog.i(TAG, "seg ${p.index} failed after ${p.retries} retries: ${t.message?.take(80)}")
                                     p.failed = true
+                                    // 提取 HTTP 状态码回调上层（token 过期检测：404/410 海啸）
+                                    val code = Regex("http (\\d{3})").find(t.message ?: "")?.groupValues?.get(1)?.toIntOrNull()
+                                    if (code != null) runCatching { onSegmentFailed(code) }
                                 }
                             }
                         }
@@ -208,11 +213,22 @@ class GhostHlsEngine(private val headers: Map<String, String>) {
     }
 
     /** 清单指纹：分片数 + 首片 URL（对齐老内核语义；签名清单解析不同即不同指纹）。 */
-    private fun fingerprintOf(playlist: HlsPlaylist): String =
-        java.security.MessageDigest.getInstance("MD5")
-            .digest((playlist.segments.size.toString() + "|" + playlist.segments.first().url).toByteArray())
+    /**
+     * 清单指纹：分片数 + 首片 URL 的稳定部分（scheme://host/path，忽略 query/token）。
+     * token 型清单（svip /redirect/<token>）重解析后 token 全变但分片序一致，
+     * 用稳定键才能续传；分片数不同（不同清晰度/线路）指纹必不同，自动从头。
+     */
+    private fun fingerprintOf(playlist: HlsPlaylist): String {
+        val first = playlist.segments.first().url
+        val stable = runCatching {
+            val u = java.net.URL(first)
+            "${u.protocol}://${u.host}${u.path}"
+        }.getOrDefault(first.substringBefore('?'))
+        return java.security.MessageDigest.getInstance("MD5")
+            .digest((playlist.segments.size.toString() + "|" + stable).toByteArray())
             .joinToString("") { "%02x".format(it) }
             .take(16)
+    }
 
     /** 解析（302 加固），并把相对 key URI 在解析阶段转绝对（fetchKey 只认绝对地址）。 */
     fun parse(url: String): HlsPlaylist {

@@ -37,7 +37,8 @@ class HlsEngine(private val headers: Map<String, String>) {
 
     /**
      * Ghost 并发 HLS 下载（工作窃取模型）。任一异常上抛，调用方决定回退。
-     * out 由调用方传 .tmp 路径；resumeState 支持断点续传（指纹不一致自动从头）。
+     * out 由调用方传 .tmp 路径；resumeState 支持断点续传（指纹不一致自动从头）；
+     * onSegmentFailed(状态码) 每次分片最终失败回调（供上层做 token 过期检测）。
      */
     fun downloadFast(
         url: String,
@@ -46,9 +47,10 @@ class HlsEngine(private val headers: Map<String, String>) {
         onProgress: (written: Long) -> Unit,
         isCanceled: () -> Boolean,
         resumeState: File? = null,
+        onSegmentFailed: (Int) -> Unit = {},
     ) {
         val playlist = parse(url)
         DiagLog.i("GhostHls", "parse ok segments=${playlist.segments.size}")
-        GhostHlsEngine(headers).download(playlist, out, threads, onProgress, isCanceled, resumeState)
+        GhostHlsEngine(headers).download(playlist, out, threads, onProgress, isCanceled, resumeState, onSegmentFailed)
     }
 }
