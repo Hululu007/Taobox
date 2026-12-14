@@ -334,7 +334,9 @@ object PiPFloatManager {
                 return android.graphics.Point(dm.widthPixels, dm.heightPixels)
             }
         val maxX: Int get() = (liveScreen.x - measuredWidth).coerceAtLeast(0)
-        val maxY: Int get() = (liveScreen.y - measuredHeight).coerceAtLeast(0)        private val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+        val maxY: Int get() = (liveScreen.y - measuredHeight).coerceAtLeast(0)
+
+        private val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop
         private val mainHandler = Handler(Looper.getMainLooper())
         private var hideControlsRunnable: Runnable? = null
 
