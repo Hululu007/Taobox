@@ -46,12 +46,9 @@ object DirectLinkResolver {
         val rawUrl = series.url?.takeIf { it.isNotBlank() } ?: return null
         val sourceKey = info.sourceKey ?: return null
 
-        // 已经是 http 地址，直接返回
-        if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) {
-            val hdr = headersOf(sourceKey)
-            if (!looksLikeParsePage(rawUrl)) return Resolved(rawUrl, hdr)
-        }
-
+        // 先过 getPlay 拿播放链路地址：series.url 常是静态拼接串/无防盗链头的直链
+        // （实测花生专线 series.url 的 mp4 直链 403，而 playerContent 返回带 auth_key 的 m3u8 可用）。
+        // 失败/超时才回退 series.url；源返回 parse 页或有 msg 时不回退（避免下到解析页）。
         val vm = SourceViewModel()
         val progressKey = "$sourceKey|${info.id}|$flag|$idx"
         val result = withTimeoutOrNull(timeoutMs) {
@@ -64,11 +61,30 @@ object DirectLinkResolver {
             job.cancel()
             json
         }
-        if (result == null) {
+        if (result != null) {
+            val viaPlay = parseResult(result, sourceKey)
+            if (viaPlay != null && !looksLikeParsePage(viaPlay.url)) return viaPlay
+            if (viaPlay == null && parseResultSaidNo(result)) {
+                AppLog.i("DirectLinkResolver: source rejected (msg/parse page), no fallback for ${info.name}")
+                return null
+            }
+            // playerContent 失败/空 → 落到 series.url 回退
+        } else {
             AppLog.i("DirectLinkResolver timeout for ${info.name} / ${series.name}")
-            return null
         }
-        return parseResult(result, sourceKey)
+
+        // 回退：series.url 本身是 http 直链（12-13 版语义：解析失败才回退）
+        if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) {
+            val hdr = headersOf(sourceKey)
+            if (!looksLikeParsePage(rawUrl)) return Resolved(rawUrl, hdr)
+        }
+        return null
+    }
+
+    /** getPlay 结果是「源明确拒绝」（msg 非空或 parse=1）→ 不回退 series.url。 */
+    private fun parseResultSaidNo(json: JSONObject): Boolean {
+        if (json.optString("msg", "").isNotBlank()) return true
+        return json.optString("parse", "0") == "1"
     }
 
     private fun parseResult(json: JSONObject, sourceKey: String): Resolved? {
