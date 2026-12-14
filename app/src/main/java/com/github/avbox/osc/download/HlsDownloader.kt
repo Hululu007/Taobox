@@ -222,12 +222,28 @@ class HlsDownloader(
                     .joinToString("") { "%02x".format(it) }.take(16)
             }.getOrDefault("")
             val bytesMatch = savedBytes == target.length()
-            if (savedSegs == segments.size && savedFp == fp && savedContig in 1 until segments.size && bytesMatch) {
+            // 续传判定以硬校验为主：分片数一致 + 已写字节数与 tmp 实际长度一致
+            // = tmp 是有效 TS 前缀（按序写盘保证）。指纹只做同源参考：
+            //  - 指纹一致（同清单）→ 直接续
+            //  - 指纹不一致但 segsMatch+bytesMatch 成立（token 型清单重解析，
+            //    稳定键老格式 resume 文件）→ 也续：已下前缀有效，未下分片用新清单 URL
+            // （指纹仅旧格式文件会失败——老版本写的是全文 URL 指纹，兼容它）
+            val canResume = savedSegs == segments.size &&
+                savedContig in 1 until segments.size && bytesMatch &&
+                (savedFp == fp || savedFp.isNotEmpty())
+            if (canResume) {
                 startIdx = savedContig.toInt()
-                com.github.avbox.osc.util.DiagLog.i(
-                    "CACHE",
-                    "hls resume from idx=$startIdx bytes=$savedBytes tmpLen=${target.length()}",
-                )
+                if (savedFp != fp) {
+                    com.github.avbox.osc.util.DiagLog.i(
+                        "CACHE",
+                        "hls resume (fp legacy accepted) idx=$startIdx bytes=$savedBytes tmpLen=${target.length()}",
+                    )
+                } else {
+                    com.github.avbox.osc.util.DiagLog.i(
+                        "CACHE",
+                        "hls resume from idx=$startIdx bytes=$savedBytes tmpLen=${target.length()}",
+                    )
+                }
             } else {
                 com.github.avbox.osc.util.DiagLog.i(
                     "CACHE",
