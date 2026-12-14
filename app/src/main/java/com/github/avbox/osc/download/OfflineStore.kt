@@ -229,7 +229,12 @@ object OfflineStore {
         val resolvedUrl = rawUrl
         // 本地代理地址（127.0.0.1:9978/proxy?...）必须还原成真实地址，
         // 否则代理返回的响应里混着自己插入的数据，下载器解析会乱码失败
-        val url = unwrapProxyUrl(resolvedUrl)
+        // 「|」多线路拼接串拆分选线（花生等源 playUrl 是 cdn1|cdn2，12-13 修复被锚点回退掉，
+        // 拼接串直接下发 Ghost/fm 都 403 → resolve 再入队无限循环=申纪兰慢死根因）。
+        // HLS 不拆（清单也可能含 | 分段场景极少，交给引擎链）。
+        val unwrapped = unwrapProxyUrl(resolvedUrl)
+        val picked = if (!unwrapped.contains("m3u8")) pickDirectCandidate(unwrapped, headers) else null
+        val url = picked?.first ?: unwrapped
         if (!url.startsWith("http://") && !url.startsWith("https://")) {
             AppLog.i("OfflineStore skip non-http url for $vodName / $episodeName")
             return ""
@@ -281,8 +286,12 @@ object OfflineStore {
         val isHls = hls.isHls(url)
         val fileName = if (isHls) "$key.ts" else guessFileName(key, url)
         // 入队即探测直链总大小（GET Range 0-0，一次轻请求）：UI 立刻有总量与百分比，
-        // 不用等下载开始后才由内核回填。探测失败保持 -1（下载中内核再探）。
-        val probedTotal = if (isHls) -1L else HttpFetch.contentLengthByGet(url, headers)
+        // 不用等下载开始后才由内核回填。选线时已探测的直接复用，探测失败保持 -1。
+        val probedTotal = if (isHls) {
+            -1L
+        } else {
+            picked?.second?.takeIf { it > 0 } ?: HttpFetch.contentLengthByGet(url, headers)
+        }
         d.put(
             DownloadTask(
                 key = key,
@@ -301,6 +310,18 @@ object OfflineStore {
         }
         pump()
         return key
+    }
+
+    /** 「|」拼接的多线路直链：逐候选 GET Range 0-0 探测，选第一个可用的；单候选返回 null 走原逻辑。 */
+    private fun pickDirectCandidate(raw: String, headers: Map<String, String>): Pair<String, Long>? {
+        val cands = raw.split('|').map { it.trim() }.filter { it.startsWith("http") }.distinct()
+        if (cands.size <= 1) return null
+        for (c in cands) {
+            val len = HttpFetch.contentLengthByGet(c, headers)
+            if (len > 0) return c to len
+        }
+        // 全探测失败退第一个候选（保持旧任务可建，内核层再报错）
+        return cands.first() to -1L
     }
 
     /** 把本地代理地址还原成它包裹的原始 URL。 */
@@ -450,6 +471,12 @@ object OfflineStore {
                 }.onFailure {
                     com.github.avbox.osc.util.DiagLog.i("CACHE", "ghost hls failed: ${it.message?.take(80)} -> fallback hls")
                 }.isSuccess
+                // 取消/暂停后任务目录已删（cancel deleteRecursively）：绝不能再回退拉起已删任务
+                if (d.isCanceled(task.key)) return
+                if (d.isStopped(task.key)) {
+                    d.markExternalPaused(task.key)
+                    return
+                }
                 if (ghostOk) return
                 // ghost 失败：清半成品，走原 HlsDownloader（下方主路径）
                 runCatching { tmp.delete() }

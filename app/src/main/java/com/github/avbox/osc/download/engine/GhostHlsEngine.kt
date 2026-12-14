@@ -123,10 +123,16 @@ class GhostHlsEngine(private val headers: Map<String, String>) {
                 }
             }
 
-            // 写盘循环：按 index 顺序阻塞等分片就绪（remove 非阻塞会秒遍历完导致"没产出文件"）
+            // 写盘循环：按 index 顺序阻塞等分片就绪。
+            // 注意 race：写盘循环启动可能先于 worker 注册 solved[p.index]，
+            // fut==null 时轮询等待（remove 非阻塞会秒遍历完 → "produced no file" 秒回退）
             for (p in pieces) {
                 if (isCanceled() || stop.get()) break
-                val fut = solved[p.index]
+                var fut = solved[p.index]
+                while (fut == null && !isCanceled() && !stop.get()) {
+                    Thread.sleep(20)
+                    fut = solved[p.index]
+                }
                 if (fut != null) {
                     try {
                         // 分片重试最长 3×(读超时) 级别；上限 120s 防死等
