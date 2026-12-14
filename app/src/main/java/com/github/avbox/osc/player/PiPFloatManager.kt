@@ -522,14 +522,17 @@ object PiPFloatManager {
         private var initDist = 0f
         private var initWidth = 0
         private var initHeight = 0
+        // 双指锚点：两指中点在窗口内的相对位置（0..1）。
+        // 缩放时保持中点对应的窗口内容点固定在两指中点下——跟手缩放，
+        // 双指同时移动=拖动+缩放一体（不再固定左上角）。
+        private var anchorFx = 0.5f
+        private var anchorFy = 0.5f
 
         private fun handleGesture(event: MotionEvent) {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     if (event.pointerCount >= 2) {
-                        initDist = pointerDistance(event)
-                        initWidth = layoutParamsCopy()?.width ?: 0
-                        initHeight = layoutParamsCopy()?.height ?: 0
+                        beginPinch(event)
                     } else {
                         downRawX = event.rawX
                         downRawY = event.rawY
@@ -540,9 +543,7 @@ object PiPFloatManager {
                 MotionEvent.ACTION_POINTER_DOWN -> {
                     // 第二指落下：初始化缩放基准（ACTION_DOWN 时只有单指，不会进双指分支）
                     if (event.pointerCount >= 2) {
-                        initDist = pointerDistance(event)
-                        initWidth = layoutParamsCopy()?.width ?: 0
-                        initHeight = layoutParamsCopy()?.height ?: 0
+                        beginPinch(event)
                         moved = true // 防止缩放结束抬手误判单击
                     }
                 }
@@ -555,7 +556,18 @@ object PiPFloatManager {
                             // 保持当前宽高比缩放（不再强制 16:9）
                             val ratio = if (initHeight > 0) initHeight.toFloat() / initWidth else 9f / 16f
                             val newH = (newW * ratio).roundToInt()
+                            // 两指中点（raw 坐标）：缩放后保持锚点内容点在中点下，并允许双指整体拖动
+                            val midX = (event.getX(0) + event.getX(1)) / 2f
+                            val midY = (event.getY(0) + event.getY(1)) / 2f
+                            val p = manager.layoutParamsCopy() ?: return
+                            // 窗口内锚点相对位置（窗口坐标）：缩放前后内容点跟随中点
+                            val newContentX = p.x + midX - anchorFx * newW
+                            val newContentY = p.y + midY - anchorFy * newH
                             manager.updateSize(newW, newH)
+                            manager.updatePosition(
+                                (newContentX - midX).roundToInt(),
+                                (newContentY - midY).roundToInt(),
+                            )
                         }
                     } else {
                         val dx = event.rawX - downRawX
@@ -584,6 +596,19 @@ object PiPFloatManager {
                     initDist = 0f
                 }
             }
+        }
+
+        /** 双指手势基准：距离 + 初始尺寸 + 锚点（两指中点在窗口内的相对位置）。 */
+        private fun beginPinch(event: MotionEvent) {
+            initDist = pointerDistance(event)
+            val p = manager.layoutParamsCopy() ?: return
+            initWidth = p.width
+            initHeight = p.height
+            // 中点在窗口内的相对位置（窗口坐标 = event getX/getY 相对本 View）
+            val w = width.coerceAtLeast(1)
+            val h = height.coerceAtLeast(1)
+            anchorFx = (((event.getX(0) + event.getX(1)) / 2f) / w).coerceIn(0f, 1f)
+            anchorFy = (((event.getY(0) + event.getY(1)) / 2f) / h).coerceIn(0f, 1f)
         }
 
         private fun pointerDistance(e: MotionEvent): Float {
