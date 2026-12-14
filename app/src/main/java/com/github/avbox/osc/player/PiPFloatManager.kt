@@ -270,9 +270,38 @@ object PiPFloatManager {
         private val density = resources.displayMetrics.density
         private fun dp(v: Float): Int = (v * density).toInt()
         private val cornerRadius = dp(18f).toFloat() // 大圆角
-        private val shadowMargin = dp(3f)
+        // 阴影留白：比旧版 3dp 大很多，给柔和模糊投影足够扩散区，避免被窗口边缘硬裁切（旧版发糙根源）
+        private val shadowMargin = dp(14f)
 
-        // 圆角卡片容器：渲染槽和控件都在它里面，整体圆角裁剪
+        // 柔和阴影层：自绘高斯模糊圆角矩形。旧版用 elevation 在透明窗内投影会被窗边缘裁切、发糙发脏；
+        // 这里自己画：三层由浅入深的圆角矩形叠加 + 底部略下偏，呈现均匀柔边。
+        private val shadowView = object : View(context) {
+            private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                style = android.graphics.Paint.Style.FILL
+            }
+            private val rect = android.graphics.RectF()
+
+            override fun onDraw(canvas: android.graphics.Canvas) {
+                super.onDraw(canvas)
+                val w = width.toFloat()
+                val h = height.toFloat()
+                // 阴影范围：四周留白内缩，底部多向下偏一点（模拟光源在上方的自然落影）
+                val l = shadowMargin.toFloat()
+                val t = shadowMargin.toFloat()
+                val r = w - shadowMargin
+                val b = h - shadowMargin * 0.55f
+                rect.set(l, t, r, b)
+                // 三层叠加：外层最淡最大、中层居中、内层最深最小收口；每层都是圆角矩形，边缘柔和收束
+                paint.color = android.graphics.Color.argb(26, 0, 0, 0)
+                canvas.drawRoundRect(rect.left - 5f, rect.top, rect.right + 5f, rect.bottom + 4f, cornerRadius + 5f, cornerRadius + 5f, paint)
+                paint.color = android.graphics.Color.argb(46, 0, 0, 0)
+                canvas.drawRoundRect(rect.left - 3f, rect.top, rect.right + 3f, rect.bottom + 3f, cornerRadius + 3f, cornerRadius + 3f, paint)
+                paint.color = android.graphics.Color.argb(84, 0, 0, 0)
+                canvas.drawRoundRect(rect.left, rect.top, rect.right, rect.bottom, cornerRadius, cornerRadius, paint)
+            }
+        }
+
+        // 圆角卡片容器：渲染槽和控件都在它里面，整体圆角裁剪。阴影自绘，故 elevation 归零避免双层脏影。
         private val card = object : FrameLayout(context) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
                 super.onMeasure(widthMeasureSpec, heightMeasureSpec)
@@ -284,7 +313,7 @@ object PiPFloatManager {
                     outline.setRoundRect(Rect(0, 0, view.width, view.height), cornerRadius)
                 }
             }
-            elevation = dp(4f).toFloat()
+            elevation = 0f
             background = GradientDrawable().apply {
                 this.cornerRadius = this@FloatWindowView.cornerRadius
                 setColor(Color.BLACK)
@@ -335,6 +364,8 @@ object PiPFloatManager {
 
         init {
             setBackgroundColor(Color.TRANSPARENT)
+            // 阴影层置底：先加、后布局到全窗，与卡片共用同一留白（onLayout 里定位）
+            addView(shadowView, generateDefaultLayoutParams())
             addView(card, generateDefaultLayoutParams())
             card.addView(renderSlot, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -519,6 +550,8 @@ object PiPFloatManager {
         override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
             val w = r - l
             val h = b - t
+            // 阴影层铺满整窗（绘制时内部已留白），卡片在其留白区内，与旧版 3dp 硬阴影共用同一布局位
+            shadowView.layout(0, 0, w, h)
             card.layout(shadowMargin, shadowMargin, w - shadowMargin, h - shadowMargin)
         }
 
