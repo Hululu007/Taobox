@@ -22,6 +22,9 @@ class EngineSurfaceRenderView @JvmOverloads constructor(
 
     private var scaleType = RenderMeasure.SCALE_DEFAULT
 
+    /** 临时覆盖的缩放模式（小窗铺满用）；非空时内核的重置不生效。 */
+    private var overrideScaleType: Int? = null
+
     private var videoWidth = 0
 
     private var videoHeight = 0
@@ -61,8 +64,18 @@ class EngineSurfaceRenderView @JvmOverloads constructor(
     }
 
     override fun setScaleType(scaleType: Int) {
+        // 有临时覆盖（小窗铺满模式）时忽略外部重置（见 EngineTextureRenderView 同名方法说明）
+        if (overrideScaleType != null) return
         this.scaleType = scaleType
         requestLayout()
+    }
+
+    override fun setOverrideScaleType(scaleType: Int?) {
+        overrideScaleType = scaleType
+        if (scaleType != null) {
+            this.scaleType = scaleType
+            requestLayout()
+        }
     }
 
     override fun getView(): View = this

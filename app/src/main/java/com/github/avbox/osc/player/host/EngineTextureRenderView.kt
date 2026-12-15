@@ -31,6 +31,9 @@ class EngineTextureRenderView(
 
     private var scaleType = RenderMeasure.SCALE_DEFAULT
 
+    /** 临时覆盖的缩放模式（小窗铺满用）；非空时内核的重置不生效。 */
+    private var overrideScaleType: Int? = null
+
     private var videoWidth = 0
 
     private var videoHeight = 0
@@ -111,8 +114,20 @@ class EngineTextureRenderView(
     }
 
     override fun setScaleType(scaleType: Int) {
+        // 有临时覆盖（小窗铺满模式）时忽略外部重置：内核在视频尺寸上报/reparent 恢复时
+        // 会按宿主配置重置缩放模式，等比适配会把 376×1920/1080=668.4 截成 668px，
+        // 少的 1 像素露出卡片黑底 = 用户看到的黑线。
+        if (overrideScaleType != null) return
         this.scaleType = scaleType
         requestLayout()
+    }
+
+    override fun setOverrideScaleType(scaleType: Int?) {
+        overrideScaleType = scaleType
+        if (scaleType != null) {
+            this.scaleType = scaleType
+            requestLayout()
+        }
     }
 
     override fun getView(): View = this

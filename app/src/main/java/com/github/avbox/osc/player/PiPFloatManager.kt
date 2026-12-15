@@ -50,14 +50,11 @@ object PiPFloatManager {
 
     val isShowing: Boolean get() = floatView != null
 
-    // 阴影已整体移除：窗口就是视频矩形本身，LayoutParams 尺寸/坐标即卡片尺寸/坐标，
-    // 不再有任何扩散区偏移。左右边界同口径顶死屏幕，右边不留缝也不越界。
     fun updatePosition(x: Int, y: Int) {
         val params = layoutParams ?: return
         val view = floatView ?: return
-        val screen = view.liveScreen
-        params.x = x.coerceIn(0, (screen.x - params.width).coerceAtLeast(0))
-        params.y = y.coerceIn(0, (screen.y - params.height).coerceAtLeast(0))
+        params.x = x.coerceIn(0, view.maxX)
+        params.y = y.coerceIn(0, view.maxY)
         windowManager?.updateViewLayout(view, params)
     }
 
@@ -217,7 +214,6 @@ object PiPFloatManager {
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
             format = PixelFormat.RGBA_8888
             gravity = Gravity.TOP or Gravity.START
-            // 窗口即视频矩形本身，无阴影扩散区
             width = w
             height = h
             x = ((screenW - w) / 2)
@@ -280,19 +276,8 @@ object PiPFloatManager {
         private val density = resources.displayMetrics.density
         private fun dp(v: Float): Int = (v * density).toInt()
         private val cornerRadius = dp(18f).toFloat() // 大圆角
-        // 阴影已按用户要求整体移除（做不好就不做）：窗口即视频矩形，无扩散区、无自绘投影、无 elevation。
-        // 外围细边框：1dp 半透明白，沿圆角轮廓收边，压掉边缘毛刺。
-        private val borderPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            style = android.graphics.Paint.Style.STROKE
-            strokeWidth = dp(1f).toFloat().coerceAtLeast(1f)
-            color = android.graphics.Color.argb(90, 255, 255, 255)
-        }
-        private val borderRect = android.graphics.RectF()
 
-        // 圆角卡片容器：只放视频。
-        // 用 clipToOutline（硬件裁剪）而不是 canvas.clipPath——后者对含 TextureView 的子树
-        // 走软件裁剪路径，缩放时每帧额外拷贝 = 抖动（用户实测）。
-        // 不设 elevation：断掉系统轮廓阴影来源。
+        // 圆角卡片容器：渲染槽和控件都在它里面，整体圆角裁剪
         private val card = object : FrameLayout(context) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
                 super.onMeasure(widthMeasureSpec, heightMeasureSpec)
@@ -304,6 +289,8 @@ object PiPFloatManager {
                     outline.setRoundRect(Rect(0, 0, view.width, view.height), cornerRadius)
                 }
             }
+            // elevation 归零：锚点自带的系统轮廓阴影就是用户看到的那个脏阴影，去掉。
+            // 圆角裁剪保留 clipToOutline（硬件裁剪，比 canvas.clipPath 快，缩放时不掉帧）。
             elevation = 0f
             background = GradientDrawable().apply {
                 this.cornerRadius = this@FloatWindowView.cornerRadius
@@ -311,8 +298,8 @@ object PiPFloatManager {
             }
         }
 
-        // 渲染槽：renderView reparent 进这里。MATCH_PARENT 铺满卡片，
-        // 不用默认 WRAP_CONTENT——那会让视频视图被测量得比窗口小，露出的黑色底=黑边/假阴影。
+        // 渲染槽：renderView reparent 进这里。MATCH_PARENT 铺满卡片——
+        // 默认 WRAP_CONTENT 会让视频视图被测量得比窗口小，露出的黑底就是黑线。
         private val renderSlot = FrameLayout(context).apply {
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -323,27 +310,9 @@ object PiPFloatManager {
         private var renderView: View? = null
 
         // ===== 控件条（单击呼出，再单击隐藏）=====
-        // 遮罩层：半透明黑底 + 按钮。遮罩本身必须按圆角裁剪——否则直角矩形盖在圆角小窗上，
-        // 四个角会露出方块状暗影（用户实测「呼出控件后有四角阴影」）。
-        // 按钮不裁剪（按钮在圆角内侧，本来就完整）。
-        private val controlsOverlay = object : FrameLayout(context) {
-            private val clipPath = android.graphics.Path()
-            private val clipRect = android.graphics.RectF()
-
-            init {
-                visibility = GONE
-                setBackgroundColor(Color.argb(0x66, 0, 0, 0)) // 半透明遮罩让按钮清晰
-            }
-
-            override fun dispatchDraw(canvas: android.graphics.Canvas) {
-                clipRect.set(0f, 0f, width.toFloat(), height.toFloat())
-                clipPath.reset()
-                clipPath.addRoundRect(clipRect, cornerRadius, cornerRadius, android.graphics.Path.Direction.CW)
-                val save = canvas.save()
-                canvas.clipPath(clipPath)
-                super.dispatchDraw(canvas)
-                canvas.restoreToCount(save)
-            }
+        private val controlsOverlay = FrameLayout(context).apply {
+            visibility = GONE
+            setBackgroundColor(Color.argb(0x66, 0, 0, 0)) // 半透明遮罩让按钮清晰
         }
         private val pauseBtn: ImageButton
         private val controlsBar: LinearLayout
@@ -354,7 +323,7 @@ object PiPFloatManager {
         // 不用 Application context（非 visual，.display 会抛异常）。
         // 拖动边界用系统级 Display 的实时尺寸（DisplayManager.getDisplay，不依赖
         // Activity context——home 后 Activity displayMetrics/display 都可能冻结在横屏值）。
-        val liveScreen: android.graphics.Point
+        private val liveScreen: android.graphics.Point
             get() {
                 val dmr = context.applicationContext.getSystemService(Context.DISPLAY_SERVICE)
                     as? android.hardware.display.DisplayManager
@@ -401,8 +370,9 @@ object PiPFloatManager {
                 }
 
             pauseBtn = mk(R.drawable.player_ic_pause, 44f) { manager.listener?.onPauseToggle() }
-            // 底部一整行居中放置：快退 / 上集 / 播放暂停 / 下集 / 快进，同一水平线，
-            // 整行水平居中，不贴左右边角，因此不会被圆角裁切，也不需要给某一侧单独加边距。
+            // 底部一整行居中：以播放键为中心，左右等距排开
+            // （快退 · 上集 · 播放暂停 · 下集 · 快进），同一水平线、整行水平居中。
+            // 不贴左右边角，因此不会被圆角裁切。
             controlsBar = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -424,17 +394,17 @@ object PiPFloatManager {
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.CENTER
             ))
-            // 退出（关闭）：右上角，控件层不参与圆角裁剪所以不会被切；按要求往上放一点。
+            // 退出（关闭）：右上角
             val closeBtn = mk(R.drawable.player_ic_close, 26f) { manager.listener?.onClose() }
             controlsOverlay.addView(closeBtn, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP or Gravity.END
-            ).apply { topMargin = dp(6f); rightMargin = dp(10f) })
+            ).apply { topMargin = dp(4f); rightMargin = dp(6f) })
             // 点遮罩空白处 = 隐藏控件
             controlsOverlay.setOnClickListener { hideControls() }
-            // 关键：控件层不放进被 clipToOutline 裁圆角的 card 里，否则贴边按钮会被圆角切掉。
-            // 改为加到父窗口（与 card 同级、盖在其上），位置对齐卡片区域，自身不做圆角裁剪。
+            // 控件层加在父窗口（与视频卡片同级、盖在其上），不参与卡片的圆角裁剪——
+            // 贴边按钮被圆角切掉就是这么来的。整行居中的按钮本来就在圆角内侧。
             addView(controlsOverlay, generateDefaultLayoutParams())
         }
 
@@ -483,10 +453,11 @@ object PiPFloatManager {
 
         fun setRenderView(view: View) {
             renderView = view
-            // 用新增的 SCALE_FILL_CONTAINER：按容器铺满并返回真实像素尺寸。
-            // 不能用 SCALE_MATCH_PARENT——它返回 MeasureSpec 原始整数（含模式位），宽度会被量错；
-            // 更不能在此调 setOutputSize——那会重建 Surface 导致播放器重连（画面倍速、返回播放页卡死）。
-            (view as? com.github.avbox.osc.player.host.PlayerRenderView)?.setScaleType(
+            // 铺满容器模式（新增常量）：返回容器真实像素尺寸。
+            // 不用 SCALE_MATCH_PARENT：它返回 MeasureSpec 原始整数（含模式位），宽度会被量错。
+            // 同时设 override，锁住这个模式不被内核重置（见 EngineTextureRenderView.setScaleType）。
+            val rv = view as? com.github.avbox.osc.player.host.PlayerRenderView
+            rv?.setOverrideScaleType(
                 com.github.avbox.osc.player.host.RenderMeasure.SCALE_FILL_CONTAINER
             )
             renderSlot.addView(
@@ -501,8 +472,16 @@ object PiPFloatManager {
             invalidate()
         }
 
+        /** 退出小窗：清掉铺容器覆盖，恢复宿主自己的缩放模式。 */
+        fun clearRenderOverride() {
+            (renderView as? com.github.avbox.osc.player.host.PlayerRenderView)
+                ?.setOverrideScaleType(null)
+        }
+
         fun detachRenderView(): View? {
             val view = renderView ?: return null
+            // 摘出渲染视图前先清掉铺容器覆盖，让宿主恢复自己的缩放模式。
+            clearRenderOverride()
             (view.parent as? ViewGroup)?.removeView(view)
             renderView = null
             return view
@@ -553,23 +532,10 @@ object PiPFloatManager {
         override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
             val w = r - l
             val h = b - t
-            // 窗口即视频矩形：卡片与控件层都铺满整窗。
-            // 卡片用 Path 裁圆角（只影响视频）；控件层不裁，按钮完整显示。
-            // 这里不做任何换面/尺寸钉死动作——缩放时每帧 onLayout 都会触发，
-            // 一旦在这里重建 Surface 就会抽动并让播放器重连。
+            // 卡片铺满窗口（视频）；控件层与卡片同区域铺满（不参与圆角裁剪）。
+            // 这里不做换面/改缓冲等任何动作——缩放时每帧都会走 onLayout。
             card.layout(0, 0, w, h)
             controlsOverlay.layout(0, 0, w, h)
-        }
-
-        /**
-         * 外围细边框：沿卡片圆角轮廓描一圈 1dp 半透明白线，收住边缘毛刺
-         * （TextureView 边界与圆角裁剪交界处的锯齿/亮边）。画在所有子视图之上。
-         */
-        override fun dispatchDraw(canvas: android.graphics.Canvas) {
-            super.dispatchDraw(canvas)
-            val half = borderPaint.strokeWidth / 2f
-            borderRect.set(half, half, width - half, height - half)
-            canvas.drawRoundRect(borderRect, cornerRadius, cornerRadius, borderPaint)
         }
 
         override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
@@ -590,7 +556,7 @@ object PiPFloatManager {
         private var initDist = 0f
         private var initWidth = 0
         private var initHeight = 0
-        // 双指基线（第二指落下瞬间一次性快照，之后每帧只做绝对计算，绝不用当前窗位置迭代）：
+        // 双指基线（第二指落下瞬间一次性快照，之后每帧只做绝对计算）：
         // initWinX/Y=初始左上角；initMidX/Y=初始两指中点（屏幕绝对坐标）；
         // anchorFx/Fy=初始中点在初始窗口内的归一化相对位置（缩放锚点）。
         private var initWinX = 0
@@ -599,8 +565,7 @@ object PiPFloatManager {
         private var initMidY = 0f
         private var anchorFx = 0.5f
         private var anchorFy = 0.5f
-        // 低版本（API<29 无 getRawX(i) 数组重载）专用：基线时刻的 getX 中点与锚点；
-        // MOVE 帧只累加手指相对位移（screenX 差值），不读取任何逐帧变化的窗位置。
+        // 低版本（API<29 无 getRawX(i) 数组重载）专用：基线时刻的 getX 中点与逐帧增量。
         private var initLocalMidX = 0f
         private var initLocalMidY = 0f
         private var lastLocalMidX = 0f
@@ -608,24 +573,34 @@ object PiPFloatManager {
         private var pinchDeltaX = 0f
         private var pinchDeltaY = 0f
 
+        /** 第 i 指屏幕绝对 X：API29+ 直接取 raw；低版本以窗口左上角 + getX(i) 同刻换算。 */
+        private fun pointerScreenX(e: MotionEvent, i: Int): Float {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return e.getRawX(i)
+            val p = manager.layoutParamsCopy() ?: return e.getX(i)
+            return e.getX(i) + p.x
+        }
+
+        private fun pointerScreenY(e: MotionEvent, i: Int): Float {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return e.getRawY(i)
+            val p = manager.layoutParamsCopy() ?: return e.getY(i)
+            return e.getY(i) + p.y
+        }
+
         /**
          * 双指基线快照：指距、初始尺寸、初始位置、初始中点、锚点全部取同一时刻值。
-         * 锚点 = 初始中点在初始窗口内的相对位置；手指落在窗外（钳制后）退化为就近边缘锚点，
-         * 仍连续不跳变。
+         * 锚点 = 初始中点在初始窗口内的相对位置（缩放锚点）。
          */
         private fun beginPinch(event: MotionEvent) {
             initDist = pointerDistance(event)
             val p = manager.layoutParamsCopy() ?: return
-            // 无阴影扩散区：窗口尺寸/坐标即视频矩形尺寸/左上角，手势直接用。
-            initWidth = p.width.coerceAtLeast(1)
-            initHeight = p.height.coerceAtLeast(1)
+            initWidth = p.width
+            initHeight = p.height
             initWinX = p.x
             initWinY = p.y
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 initMidX = (event.getRawX(0) + event.getRawX(1)) / 2f
                 initMidY = (event.getRawY(0) + event.getRawY(1)) / 2f
             } else {
-                // 低版本：基线时刻 getX(i)+窗位置同刻求值即真屏幕中点；同时记 getX 中点作增量原点。
                 initMidX = (event.getX(0) + event.getX(1)) / 2f + initWinX
                 initMidY = (event.getY(0) + event.getY(1)) / 2f + initWinY
                 initLocalMidX = (event.getX(0) + event.getX(1)) / 2f
@@ -645,8 +620,6 @@ object PiPFloatManager {
                     if (event.pointerCount >= 2) {
                         beginPinch(event)
                     } else {
-                        // downRaw 与单指 MOVE 同口径存屏幕绝对坐标（pointerScreen*），
-                        // 避免 rawX 与换算后坐标混用导致拖动增量偏一圈扩散区
                         downRawX = pointerScreenX(event, 0)
                         downRawY = pointerScreenY(event, 0)
                         moved = false
@@ -654,9 +627,9 @@ object PiPFloatManager {
                 }
 
                 MotionEvent.ACTION_POINTER_UP -> {
-                    // 双指缩放中抬起一根手指：把剩下那根手指的当前屏幕位置重新设为单指拖动原点，
-                    // 并作废双指基线。旧代码无此分支，单指 MOVE 会拿双指开始前的旧 downRaw
-                    // 算 dx/dy，一抬手就跳位（松手跳动根因）。
+                    // 双指缩放中抬起一根手指：把剩下那根手指的当前屏幕位置重设为单指拖动原点，
+                    // 并作废双指基线。少了这一步，单指 MOVE 会拿双指开始前的旧 downRaw 算位移，
+                    // 一抬手就跳位（用户实测松手跳动）。
                     if (event.pointerCount == 2) {
                         val rIdx = if (event.actionIndex == 0) 1 else 0
                         val rid = event.getPointerId(rIdx)
@@ -664,7 +637,7 @@ object PiPFloatManager {
                         if (idx >= 0) {
                             downRawX = pointerScreenX(event, idx)
                             downRawY = pointerScreenY(event, idx)
-                            moved = true // 缩放手势未结束，余指抬起不误判单击
+                            moved = true
                             initDist = 0f
                         }
                     }
@@ -681,7 +654,7 @@ object PiPFloatManager {
                 MotionEvent.ACTION_MOVE -> {
                     if (event.pointerCount >= 2) {
                         if (initDist > 0f && initWidth > 0) {
-                            // 尺寸：完全由指距相对基线的比值决定（钳制上下限与锚点一致）。
+                            // 尺寸：完全由指距相对基线的比值决定（钳制上下限）。
                             // 先算目标宽高再反推钳制后有效缩放，下面的位置公式用同一缩放，
                             // 保证撞到上下限时窗口不漂移。
                             val rawScale = pointerDistance(event) / initDist
@@ -692,9 +665,7 @@ object PiPFloatManager {
                             if (newH < 1) { newH = 1; newW = (newH / ratio).roundToInt().coerceAtLeast(1) }
                             // 位置：起始基线绝对计算，一步到位：
                             //   新左上 = 初始左上 + (当前中点 - 初始中点) - (新尺寸-初始尺寸)*锚点比例
-                            // API29+：中点取屏幕绝对坐标（getRawX(i)），与基线同源同尺。
-                            // API<29：逐帧只累加手指相对位移（当前 getX 中点 - 上帧 getX 中点），
-                            // 位移本身与窗位置无关；绝不读逐帧变化的 params，避免旧版迭代漂移。
+                            // 两指同向平移 = 拖动；指距变化 = 绕锚点缩放；两者可同时发生。
                             val dMidX: Float
                             val dMidY: Float
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -717,7 +688,6 @@ object PiPFloatManager {
                             manager.updateWindow(newW, newH, newX, newY)
                         }
                     } else {
-                        // 单指分支同样走卡片口径：downRaw 存的是屏幕绝对坐标，增量落到卡片左上角上
                         val curRawX = pointerScreenX(event, 0)
                         val curRawY = pointerScreenY(event, 0)
                         val dx = curRawX - downRawX
@@ -746,19 +716,6 @@ object PiPFloatManager {
                     initDist = 0f
                 }
             }
-        }
-
-        /** 第 i 指屏幕绝对 X：API29+ 直接取 raw；低版本以窗口左上角 + getX(i) 同刻换算。 */
-        private fun pointerScreenX(e: MotionEvent, i: Int): Float {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return e.getRawX(i)
-            val p = manager.layoutParamsCopy() ?: return e.getX(i)
-            return e.getX(i) + p.x
-        }
-
-        private fun pointerScreenY(e: MotionEvent, i: Int): Float {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return e.getRawY(i)
-            val p = manager.layoutParamsCopy() ?: return e.getY(i)
-            return e.getY(i) + p.y
         }
 
         private fun pointerDistance(e: MotionEvent): Float {
