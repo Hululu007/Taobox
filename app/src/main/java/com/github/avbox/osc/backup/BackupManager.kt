@@ -393,6 +393,36 @@ object BackupManager {
             ?: emptyList()
     }
 
+    /**
+     * 删除一个本地备份。
+     *
+     * 关键：SAF（自选目录）模式下，列表里显示的是 cacheDir 里的中转副本（saf_xxx.zip），
+     * 直接 file.delete() 删的只是副本，真文件还在 —— 表现就是「删除不生效、刷新又出现」。
+     * 所以这里按当前存储模式分别处理：
+     *  - SAF 模式：用去掉 saf_ 前缀的真实文件名，到 SAF 目录里删真文件，再删中转副本
+     *  - 内部存储模式：直接删文件
+     * 返回是否真的删掉了。
+     */
+    fun deleteLocalBackup(context: Context, file: File): Boolean {
+        val custom = customBackupDir
+        if (custom.isNotBlank() && custom.startsWith("content://")) {
+            // 中转副本名 = saf_<真实文件名>
+            val realName = file.name.removePrefix("saf_")
+            var ok = false
+            try {
+                val tree = androidx.documentfile.provider.DocumentFile.fromTreeUri(context, android.net.Uri.parse(custom))
+                tree?.listFiles()?.firstOrNull { it.isFile && it.name == realName }?.let { doc ->
+                    ok = doc.delete()
+                }
+            } catch (_: Exception) {
+                ok = false
+            }
+            file.delete() // 清掉中转副本
+            return ok
+        }
+        return file.delete()
+    }
+
     private fun aesEncrypt(plain: String): String {
         val cipher = Cipher.getInstance("AES/ECB/PKCS5Padding")
         cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(aesKey, "AES"))

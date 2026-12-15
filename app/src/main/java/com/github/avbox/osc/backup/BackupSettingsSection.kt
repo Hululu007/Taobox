@@ -181,7 +181,12 @@ fun BackupSettingsSection() {
                                         }
                                     }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("恢复", style = MaterialTheme.typography.labelSmall) }
                                     TextButton(onClick = {
-                                        file.delete(); localBackups = BackupManager.localBackups(context)
+                                        // 自选目录(SAF)模式下列表里是 cacheDir 的中转副本，
+                                        // 必须走 BackupManager.deleteLocalBackup 删真实文件，
+                                        // 否则删的只是副本，刷新又出现（删除不生效）。
+                                        val ok = BackupManager.deleteLocalBackup(context, file)
+                                        localBackups = BackupManager.localBackups(context)
+                                        statusText = if (ok) "已删除" else "删除失败"
                                     }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("删除", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error) }
                                 }
                             }
