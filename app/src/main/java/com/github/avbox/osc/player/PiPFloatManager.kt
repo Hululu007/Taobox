@@ -5,9 +5,7 @@ import android.animation.AnimatorListenerAdapter
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
-import android.graphics.Outline
 import android.graphics.PixelFormat
-import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
@@ -15,7 +13,6 @@ import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewOutlineProvider
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -281,20 +278,35 @@ object PiPFloatManager {
         private fun dp(v: Float): Int = (v * density).toInt()
         private val cornerRadius = dp(18f).toFloat() // 大圆角
         // 阴影已按用户要求整体移除（做不好就不做）：窗口即视频矩形，无扩散区、无自绘投影、无 elevation。
+        // 外围细边框：1dp 半透明白，沿圆角轮廓收边，压掉边缘毛刺。
+        private val borderPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.STROKE
+            strokeWidth = dp(1f).toFloat().coerceAtLeast(1f)
+            color = android.graphics.Color.argb(90, 255, 255, 255)
+        }
+        private val borderRect = android.graphics.RectF()
 
-        // 圆角卡片容器：只放视频，整体圆角裁剪；控件层在其外，不被裁。
+        // 圆角卡片容器：只放视频。圆角改用背景 GradientDrawable 自带圆角 + 手动 canvas 裁剪，
+        // 不用 outlineProvider/clipToOutline——部分 ROM 会据 outline 画四角轮廓阴影（用户实测）。
         private val card = object : FrameLayout(context) {
+            private val clipPath = android.graphics.Path()
+            private val clipRect = android.graphics.RectF()
+
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
                 super.onMeasure(widthMeasureSpec, heightMeasureSpec)
             }
-        }.apply {
-            clipToOutline = true
-            outlineProvider = object : ViewOutlineProvider() {
-                override fun getOutline(view: View, outline: Outline) {
-                    outline.setRoundRect(Rect(0, 0, view.width, view.height), cornerRadius)
-                }
+
+            override fun dispatchDraw(canvas: android.graphics.Canvas) {
+                clipRect.set(0f, 0f, width.toFloat(), height.toFloat())
+                clipPath.reset()
+                clipPath.addRoundRect(clipRect, cornerRadius, cornerRadius, android.graphics.Path.Direction.CW)
+                val save = canvas.save()
+                canvas.clipPath(clipPath)
+                super.dispatchDraw(canvas)
+                canvas.restoreToCount(save)
             }
-            elevation = 0f
+        }.apply {
+            // 不设 outlineProvider、不设 elevation：彻底断掉系统轮廓阴影来源
             background = GradientDrawable().apply {
                 this.cornerRadius = this@FloatWindowView.cornerRadius
                 setColor(Color.BLACK)
@@ -479,6 +491,10 @@ object PiPFloatManager {
                 lp.height = ch
                 v.layoutParams = lp
             }
+            // 关键：TextureView 的 SurfaceTexture 缓冲区尺寸沿用播放页旧值时，
+            // 画面只渲染到旧宽度，右侧露出卡片黑底（用户实测黑条）。这里同步输出尺寸。
+            // setOutputSize 定义在 TextureRenderHost 接口（仅 TextureView 实现有）。
+            (v as? com.github.avbox.osc.player.host.TextureRenderHost)?.setOutputSize(cw, ch)
         }
 
         fun detachRenderView(): View? {
@@ -534,10 +550,21 @@ object PiPFloatManager {
             val w = r - l
             val h = b - t
             // 窗口即视频矩形：卡片与控件层都铺满整窗。
-            // 卡片 clipToOutline 只裁视频四角圆角；控件层不裁，按钮完整显示。
+            // 卡片用 Path 裁圆角（只影响视频）；控件层不裁，按钮完整显示。
             card.layout(0, 0, w, h)
             controlsOverlay.layout(0, 0, w, h)
             syncRenderSize()
+        }
+
+        /**
+         * 外围细边框：沿卡片圆角轮廓描一圈 1dp 半透明白线，收住边缘毛刺
+         * （TextureView 边界与圆角裁剪交界处的锯齿/亮边）。画在所有子视图之上。
+         */
+        override fun dispatchDraw(canvas: android.graphics.Canvas) {
+            super.dispatchDraw(canvas)
+            val half = borderPaint.strokeWidth / 2f
+            borderRect.set(half, half, width - half, height - half)
+            canvas.drawRoundRect(borderRect, cornerRadius, cornerRadius, borderPaint)
         }
 
         override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
