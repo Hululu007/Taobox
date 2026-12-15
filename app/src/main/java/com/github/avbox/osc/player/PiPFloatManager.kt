@@ -50,64 +50,47 @@ object PiPFloatManager {
 
     val isShowing: Boolean get() = floatView != null
 
-    // 窗口尺寸口径统一为“卡片尺寸”：实际 LayoutParams 尺寸 = 卡片尺寸 + 两侧阴影扩散区。
-    // 调用方传入的 width/height/x/y 全部是卡片口径，内部统一加扩散区，避免各处再减一次留白。
-    private val shadowOutsetPx: Int
-        get() = floatView?.shadowOutsetPx ?: 0
-
-    fun updatePosition(cardX: Int, cardY: Int) {
+    // 阴影已整体移除：窗口就是视频矩形本身，LayoutParams 尺寸/坐标即卡片尺寸/坐标，
+    // 不再有任何扩散区偏移。左右边界同口径顶死屏幕，右边不留缝也不越界。
+    fun updatePosition(x: Int, y: Int) {
         val params = layoutParams ?: return
         val view = floatView ?: return
-        val o = view.shadowOutsetPx
-        val winW = params.width
-        val winH = params.height
         val screen = view.liveScreen
-        // 先按卡片位置限制，再换算为扩散后的窗口左上角；屏幕边缘处把阴影裁掉但卡片 stays on screen
-        val maxCardX = (screen.x - winW).coerceAtLeast(0) + o
-        val maxCardY = (screen.y - winH).coerceAtLeast(0) + o
-        params.x = cardX.coerceIn(0, maxCardX) - o
-        params.y = cardY.coerceIn(0, maxCardY) - o
+        params.x = x.coerceIn(0, (screen.x - params.width).coerceAtLeast(0))
+        params.y = y.coerceIn(0, (screen.y - params.height).coerceAtLeast(0))
         windowManager?.updateViewLayout(view, params)
     }
 
-    fun updateSize(cardWidth: Int, cardHeight: Int) {
+    fun updateSize(width: Int, height: Int) {
         val params = layoutParams ?: return
         val view = floatView ?: return
-        val o = view.shadowOutsetPx
-        params.width = cardWidth.coerceAtLeast(1) + o * 2
-        params.height = cardHeight.coerceAtLeast(1) + o * 2
+        params.width = width.coerceAtLeast(1)
+        params.height = height.coerceAtLeast(1)
         windowManager?.updateViewLayout(view, params)
     }
 
     /**
-     * 双指手势专用：卡片尺寸+卡片位置合并为一次 updateViewLayout。
-     * 边界裁剪用本次新卡片尺寸与实时屏幕尺寸算（不能用 view.maxX——它基于上一帧
-     * measuredWidth，缩放途中逐帧变化 = 乱跳根源，旧版实测教训）。
-     * 坐标口径为卡片左上角；内部换算为扩散窗口坐标，阴影在屏边自动裁切、卡片不离屏。
+     * 双指手势专用：尺寸+位置合并为一次 updateViewLayout。
+     * 边界用本次新尺寸与实时屏幕尺寸算（不能用 view.maxX——它基于上一帧 measuredWidth，
+     * 缩放途中逐帧变化 = 乱跳根源）。左右上下同一口径，贴边即顶住、不越界不留缝。
      */
-    fun updateWindow(cardWidth: Int, cardHeight: Int, cardX: Int, cardY: Int) {
+    fun updateWindow(width: Int, height: Int, x: Int, y: Int) {
         val params = layoutParams ?: return
         val view = floatView ?: return
-        val o = view.shadowOutsetPx
-        val cw = cardWidth.coerceAtLeast(1)
-        val ch = cardHeight.coerceAtLeast(1)
-        val winW = cw + o * 2
-        val winH = ch + o * 2
+        val w = width.coerceAtLeast(1)
+        val h = height.coerceAtLeast(1)
         val screen = view.liveScreen
-        val maxCardX = (screen.x - winW).coerceAtLeast(0) + o
-        val maxCardY = (screen.y - winH).coerceAtLeast(0) + o
-        params.width = winW
-        params.height = winH
-        params.x = cardX.coerceIn(0, maxCardX) - o
-        params.y = cardY.coerceIn(0, maxCardY) - o
+        params.width = w
+        params.height = h
+        params.x = x.coerceIn(0, (screen.x - w).coerceAtLeast(0))
+        params.y = y.coerceIn(0, (screen.y - h).coerceAtLeast(0))
         windowManager?.updateViewLayout(view, params)
     }
 
-    /** 当前卡片左上角（由窗口坐标减去阴影扩散区得到），单指拖动松手重对齐用。 */
+    /** 当前窗口左上角，单指拖动增量落点用。 */
     fun cardOrigin(): android.graphics.Point? {
         val p = layoutParams ?: return null
-        val o = shadowOutsetPx
-        return android.graphics.Point(p.x + o, p.y + o)
+        return android.graphics.Point(p.x, p.y)
     }
 
     fun layoutParamsCopy(): WindowManager.LayoutParams? = layoutParams
@@ -234,12 +217,11 @@ object PiPFloatManager {
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
             format = PixelFormat.RGBA_8888
             gravity = Gravity.TOP or Gravity.START
-            // 窗口实体比卡片每边多出扩散区，卡片在窗口内居中；x/y 为窗口坐标（卡片坐标 - 扩散区）
-            val outset = view.shadowOutsetPx
-            width = w + outset * 2
-            height = h + outset * 2
-            x = ((screenW - w) / 2) - outset
-            y = ((screenH * 0.62f) - h / 2f).roundToInt() - outset
+            // 窗口即视频矩形本身，无阴影扩散区
+            width = w
+            height = h
+            x = ((screenW - w) / 2)
+            y = ((screenH * 0.62f) - h / 2f).roundToInt()
         }
         layoutParams = params
         try {
@@ -298,28 +280,9 @@ object PiPFloatManager {
         private val density = resources.displayMetrics.density
         private fun dp(v: Float): Int = (v * density).toInt()
         private val cornerRadius = dp(18f).toFloat() // 大圆角
-        // 窗外阴影扩散区（px）：窗口比视频卡片每边多这一圈，阴影只画在这一圈里，不占用卡片尺寸。
-        private val shadowOutset = dp(10f)
-        val shadowOutsetPx: Int get() = shadowOutset
-        private val shadowPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            style = android.graphics.Paint.Style.FILL
-        }
-        private val shadowRect = android.graphics.RectF()
+        // 阴影已按用户要求整体移除（做不好就不做）：窗口即视频矩形，无扩散区、无自绘投影、无 elevation。
 
-        // 阴影在父窗口绘制阶段、卡片绘制之前画（见 onDraw）。只在卡片外侧扩散范围内绘制，
-        // 三层圆角矩形由浅入深，底部略向下偏；不会占用视频/控件的布局尺寸。
-        private fun drawSoftShadow(canvas: android.graphics.Canvas) {
-            val o = shadowOutset.toFloat()
-            shadowRect.set(o, o, width - o, height - o)
-            shadowPaint.color = android.graphics.Color.argb(24, 0, 0, 0)
-            canvas.drawRoundRect(shadowRect.left - 4f, shadowRect.top - 2f, shadowRect.right + 4f, shadowRect.bottom + 5f, cornerRadius + 4f, cornerRadius + 4f, shadowPaint)
-            shadowPaint.color = android.graphics.Color.argb(44, 0, 0, 0)
-            canvas.drawRoundRect(shadowRect.left - 2f, shadowRect.top - 1f, shadowRect.right + 2f, shadowRect.bottom + 3f, cornerRadius + 2f, cornerRadius + 2f, shadowPaint)
-            shadowPaint.color = android.graphics.Color.argb(72, 0, 0, 0)
-            canvas.drawRoundRect(shadowRect.left, shadowRect.top, shadowRect.right, shadowRect.bottom + 2f, cornerRadius, cornerRadius, shadowPaint)
-        }
-
-        // 圆角卡片容器：渲染槽和控件都在它里面，整体圆角裁剪。
+        // 圆角卡片容器：只放视频，整体圆角裁剪；控件层在其外，不被裁。
         private val card = object : FrameLayout(context) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
                 super.onMeasure(widthMeasureSpec, heightMeasureSpec)
@@ -501,17 +464,15 @@ object PiPFloatManager {
         }
 
         /**
-         * 把渲染视图尺寸同步为卡片实际像素宽高（窗口尺寸减去两侧阴影扩散区）。
-         * 同时把 scaleType 设为 SCALE_ORIGINAL 之外的“按容器铺满”路径：这里直接给定
-         * 精确像素 LayoutParams，并让内核按容器尺寸测量（SCALE_MATCH_PARENT 在
-         * RenderMeasure 里返回 MeasureSpec 原始整数会量错宽度，故改由本函数钉死像素尺寸，
-         * 内核 scaleType 用默认自适应即可——容器已是视频比例，不会变形也不会裁切）。
+         * 把渲染视图尺寸钉成窗口实际像素宽高（无阴影扩散区，窗口即视频矩形）。
+         * 不用 SCALE_MATCH_PARENT：该分支在 RenderMeasure 里返回 MeasureSpec 原始整数
+         * （含模式位）当尺寸，会量错宽度导致右侧画面被切。这里直接给精确像素尺寸。
          */
         private fun syncRenderSize() {
             val v = renderView ?: return
             val p = manager.layoutParamsCopy() ?: return
-            val cw = (p.width - shadowOutset * 2).coerceAtLeast(1)
-            val ch = (p.height - shadowOutset * 2).coerceAtLeast(1)
+            val cw = p.width.coerceAtLeast(1)
+            val ch = p.height.coerceAtLeast(1)
             val lp = v.layoutParams as? FrameLayout.LayoutParams ?: return
             if (lp.width != cw || lp.height != ch) {
                 lp.width = cw
@@ -569,18 +530,13 @@ object PiPFloatManager {
             )
         }
 
-        override fun dispatchDraw(canvas: android.graphics.Canvas) {
-            drawSoftShadow(canvas)
-            super.dispatchDraw(canvas)
-        }
-
         override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
             val w = r - l
             val h = b - t
-            // 窗口尺寸 = 卡片尺寸 + 两侧扩散区；卡片与控件层都对齐同一卡片矩形。
-            // 卡片被 clipToOutline 裁圆角（只影响视频），控件层不裁，按钮不会被圆角切掉。
-            card.layout(shadowOutset, shadowOutset, w - shadowOutset, h - shadowOutset)
-            controlsOverlay.layout(shadowOutset, shadowOutset, w - shadowOutset, h - shadowOutset)
+            // 窗口即视频矩形：卡片与控件层都铺满整窗。
+            // 卡片 clipToOutline 只裁视频四角圆角；控件层不裁，按钮完整显示。
+            card.layout(0, 0, w, h)
+            controlsOverlay.layout(0, 0, w, h)
             syncRenderSize()
         }
 
@@ -628,13 +584,11 @@ object PiPFloatManager {
         private fun beginPinch(event: MotionEvent) {
             initDist = pointerDistance(event)
             val p = manager.layoutParamsCopy() ?: return
-            // p.width/height 是扩散后的窗口尺寸；全部手势计算统一用卡片尺寸/卡片左上角，
-            // 否则卡片会被每边 10dp 的扩散区压小（截图里视频缩到中间、四边透明的根源）。
-            val o = shadowOutset
-            initWidth = (p.width - o * 2).coerceAtLeast(1)
-            initHeight = (p.height - o * 2).coerceAtLeast(1)
-            initWinX = p.x + o
-            initWinY = p.y + o
+            // 无阴影扩散区：窗口尺寸/坐标即视频矩形尺寸/左上角，手势直接用。
+            initWidth = p.width.coerceAtLeast(1)
+            initHeight = p.height.coerceAtLeast(1)
+            initWinX = p.x
+            initWinY = p.y
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 initMidX = (event.getRawX(0) + event.getRawX(1)) / 2f
                 initMidY = (event.getRawY(0) + event.getRawY(1)) / 2f
@@ -762,19 +716,17 @@ object PiPFloatManager {
             }
         }
 
-        /** 第 i 指屏幕绝对 X：API29+ 直接取 raw；低版本以卡片左上角 + getX(i) 同刻换算。 */
+        /** 第 i 指屏幕绝对 X：API29+ 直接取 raw；低版本以窗口左上角 + getX(i) 同刻换算。 */
         private fun pointerScreenX(e: MotionEvent, i: Int): Float {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return e.getRawX(i)
-            val o = shadowOutset
             val p = manager.layoutParamsCopy() ?: return e.getX(i)
-            return e.getX(i) + p.x + o
+            return e.getX(i) + p.x
         }
 
         private fun pointerScreenY(e: MotionEvent, i: Int): Float {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return e.getRawY(i)
-            val o = shadowOutset
             val p = manager.layoutParamsCopy() ?: return e.getY(i)
-            return e.getY(i) + p.y + o
+            return e.getY(i) + p.y
         }
 
         private fun pointerDistance(e: MotionEvent): Float {
