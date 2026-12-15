@@ -57,10 +57,11 @@ class EngineTextureRenderView(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        // 关键：视图尺寸变化【不】改缓冲尺寸。
-        // 缓冲必须保持视频原生尺寸（如 1920x1080），TextureView 才能把整帧按比例缩放到视图里；
-        // 一旦把 buffer 改成视图尺寸，就等于按小缓冲渲染 → 画面裁切/露黑边（diag.log 实锤）。
-        // 缩放小窗时的窗口变化也不该触发换面，否则每帧重建 Surface = 抖动。
+        // 视图尺寸变化时【不】把缓冲改成视图尺寸：缓冲必须保持视频原生尺寸
+        // （如 1920x1080），TextureView 才会把整帧按比例缩放到视图里；
+        // 改成视图尺寸 = 按小缓冲渲染 → 画面裁切/露黑边（diag.log 实锤）。
+        // 这里只补一次原生缓冲尺寸（幂等、不换面），避免 TextureView 建层后把 buffer 改小。
+        applyOutputBufferSize()
     }
 
     private fun applyOutputBufferSize() {
@@ -175,14 +176,8 @@ class EngineTextureRenderView(
     override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean = false
 
     override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {
-        // 兜底：TextureView 建层/布局后可能把 defaultBufferSize 改成视图尺寸，
-        // 导致解码帧（视频原生尺寸）塞进小 buffer 只显示左上角 → 画面裁切。
-        // 只在【缓冲确实与视频原生尺寸不符】时才重设；正常情况不做任何写入，
-        // 避免每帧改 buffer 触发额外拷贝（缩放时抖动的主因之一）。
-        if (outputWidth <= 0 || outputHeight <= 0 || surface !== texture) return
-        val w = surface.getDefaultBufferSize()
-        if (w.width != outputWidth || w.height != outputHeight) {
-            surface.setDefaultBufferSize(outputWidth, outputHeight)
-        }
+        // 不在每帧写 buffer：setDefaultBufferSize 每帧调用会触发缓冲重配 + 额外拷贝，
+        // 缩放小窗时就是抖动来源（diag.log 里 bufferSize 刷屏的根因）。
+        // 缓冲尺寸在「视图尺寸回调」和「建层/换面」时各补一次即可。
     }
 }
