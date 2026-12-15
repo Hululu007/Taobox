@@ -417,7 +417,7 @@ object PiPFloatManager {
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             ).apply { bottomMargin = dp(2f) })
-            // 快退/快进：左下 / 右下角
+            // 快退/快进：底部距离不动，只把右侧按钮向内收，避开右下圆角切角
             val rewindBtn = mk(R.drawable.player_ic_replay_10, 26f) { manager.listener?.onSeek(-10) }
             val forwardBtn = mk(R.drawable.player_ic_forward_10, 26f) { manager.listener?.onSeek(10) }
             controlsOverlay.addView(rewindBtn, FrameLayout.LayoutParams(
@@ -429,7 +429,7 @@ object PiPFloatManager {
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM or Gravity.END
-            ).apply { rightMargin = dp(8f); bottomMargin = dp(6f) })
+            ).apply { rightMargin = dp(18f); bottomMargin = dp(6f) })
             // 放大（返回播放页）：画面正中心
             val expandBtn = mk(R.drawable.ic_play_scale, 30f) { manager.listener?.onExpand() }
             controlsOverlay.addView(expandBtn, FrameLayout.LayoutParams(
@@ -437,13 +437,13 @@ object PiPFloatManager {
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.CENTER
             ))
-            // 退出（关闭）：右上角
+            // 退出（关闭）：右上角。顶部距离不动，只把右侧向内收，避开右上圆角切角
             val closeBtn = mk(R.drawable.player_ic_close, 26f) { manager.listener?.onClose() }
             controlsOverlay.addView(closeBtn, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP or Gravity.END
-            ).apply { topMargin = dp(4f); rightMargin = dp(6f) })
+            ).apply { topMargin = dp(4f); rightMargin = dp(18f) })
             // 点遮罩空白处 = 隐藏控件
             controlsOverlay.setOnClickListener { hideControls() }
             card.addView(controlsOverlay, FrameLayout.LayoutParams(
