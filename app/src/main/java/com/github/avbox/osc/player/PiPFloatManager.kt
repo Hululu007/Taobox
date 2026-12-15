@@ -417,20 +417,21 @@ object PiPFloatManager {
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             ).apply { bottomMargin = dp(2f) })
-            // 快退/快进：贴着圆角放会被切角削掉，四角统一往里收到圆角安全区内；底部中央行仍居中不动。
-            // 圆角半径 18dp，按钮 26dp：角部安全边距取 20dp 横向、16dp 纵向，四角对称。
+            // 快退/快进：与中央行（controlsBar）同一水平面，底边对齐；
+            // 中央行 bottomMargin=2dp、按钮高 44dp，侧边按钮高 26dp 时底边距 = 2 + (44-26)/2 = 11dp 居中对齐。
+            // 左右横向边距保持一致，不把某一侧额外往里推。
             val rewindBtn = mk(R.drawable.player_ic_replay_10, 26f) { manager.listener?.onSeek(-10) }
             val forwardBtn = mk(R.drawable.player_ic_forward_10, 26f) { manager.listener?.onSeek(10) }
             controlsOverlay.addView(rewindBtn, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM or Gravity.START
-            ).apply { leftMargin = dp(20f); bottomMargin = dp(16f) })
+            ).apply { leftMargin = dp(8f); bottomMargin = dp(11f) })
             controlsOverlay.addView(forwardBtn, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM or Gravity.END
-            ).apply { rightMargin = dp(20f); bottomMargin = dp(16f) })
+            ).apply { rightMargin = dp(8f); bottomMargin = dp(11f) })
             // 放大（返回播放页）：画面正中心
             val expandBtn = mk(R.drawable.ic_play_scale, 30f) { manager.listener?.onExpand() }
             controlsOverlay.addView(expandBtn, FrameLayout.LayoutParams(
@@ -438,13 +439,13 @@ object PiPFloatManager {
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.CENTER
             ))
-            // 退出（关闭）：右上角。同样放进圆角后的安全区内，不贴矩形角被切。
+            // 退出（关闭）：按用户要求往上放一点，贴到圆角切角上方的安全位置；横向仍留出圆角边距不被切。
             val closeBtn = mk(R.drawable.player_ic_close, 26f) { manager.listener?.onClose() }
             controlsOverlay.addView(closeBtn, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP or Gravity.END
-            ).apply { topMargin = dp(16f); rightMargin = dp(20f) })
+            ).apply { topMargin = dp(8f); rightMargin = dp(20f) })
             // 点遮罩空白处 = 隐藏控件
             controlsOverlay.setOnClickListener { hideControls() }
             card.addView(controlsOverlay, FrameLayout.LayoutParams(
@@ -498,8 +499,8 @@ object PiPFloatManager {
 
         fun setRenderView(view: View) {
             renderView = view
-            // 画面自适应：MATCH_PARENT 让视图填满窗口（窗口已按视频比例定尺寸，无变形）。
-            // 通过 kernel 接口改，不动 currentScaleType，挂回时自动恢复宿主配置。
+            // 视频按卡片矩形铺满，不做任何额外内缩/裁切；圆角只由 card 的 outline 裁掉四角，
+            // 画面本体保持初始矩形完整显示（旧版把阴影扩散量算进卡片内缩，视觉上把视频缩了一圈）。
             (view as? com.github.avbox.osc.player.host.PlayerRenderView)?.setScaleType(
                 com.github.avbox.osc.player.host.RenderMeasure.SCALE_MATCH_PARENT
             )
