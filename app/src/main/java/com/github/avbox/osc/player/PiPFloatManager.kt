@@ -5,7 +5,9 @@ import android.animation.AnimatorListenerAdapter
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Outline
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
@@ -13,6 +15,7 @@ import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewOutlineProvider
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -286,35 +289,36 @@ object PiPFloatManager {
         }
         private val borderRect = android.graphics.RectF()
 
-        // 圆角卡片容器：只放视频。圆角改用背景 GradientDrawable 自带圆角 + 手动 canvas 裁剪，
-        // 不用 outlineProvider/clipToOutline——部分 ROM 会据 outline 画四角轮廓阴影（用户实测）。
+        // 圆角卡片容器：只放视频。
+        // 用 clipToOutline（硬件裁剪）而不是 canvas.clipPath——后者对含 TextureView 的子树
+        // 走软件裁剪路径，缩放时每帧额外拷贝 = 抖动（用户实测）。
+        // 不设 elevation：断掉系统轮廓阴影来源。
         private val card = object : FrameLayout(context) {
-            private val clipPath = android.graphics.Path()
-            private val clipRect = android.graphics.RectF()
-
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
                 super.onMeasure(widthMeasureSpec, heightMeasureSpec)
             }
-
-            override fun dispatchDraw(canvas: android.graphics.Canvas) {
-                clipRect.set(0f, 0f, width.toFloat(), height.toFloat())
-                clipPath.reset()
-                clipPath.addRoundRect(clipRect, cornerRadius, cornerRadius, android.graphics.Path.Direction.CW)
-                val save = canvas.save()
-                canvas.clipPath(clipPath)
-                super.dispatchDraw(canvas)
-                canvas.restoreToCount(save)
-            }
         }.apply {
-            // 不设 outlineProvider、不设 elevation：彻底断掉系统轮廓阴影来源
+            clipToOutline = true
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setRoundRect(Rect(0, 0, view.width, view.height), cornerRadius)
+                }
+            }
+            elevation = 0f
             background = GradientDrawable().apply {
                 this.cornerRadius = this@FloatWindowView.cornerRadius
                 setColor(Color.BLACK)
             }
         }
 
-        // 渲染槽：renderView reparent 进这里
-        private val renderSlot = FrameLayout(context)
+        // 渲染槽：renderView reparent 进这里。MATCH_PARENT 铺满卡片，
+        // 不用默认 WRAP_CONTENT——那会让视频视图被测量得比窗口小，露出的黑色底=黑边/假阴影。
+        private val renderSlot = FrameLayout(context).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            )
+        }
 
         private var renderView: View? = null
 
