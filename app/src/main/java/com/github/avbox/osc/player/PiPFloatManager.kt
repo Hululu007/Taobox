@@ -310,9 +310,14 @@ object PiPFloatManager {
         private var renderView: View? = null
 
         // ===== 控件条（单击呼出，再单击隐藏）=====
+        // 控件遮罩：半透明黑底。必须是小圆角矩形——直角矩形盖在圆角小窗上，
+        // 四个角会露出方块状暗影（用户实测）。圆角半径与卡片一致，正好贴合不溢出。
         private val controlsOverlay = FrameLayout(context).apply {
             visibility = GONE
-            setBackgroundColor(Color.argb(0x66, 0, 0, 0)) // 半透明遮罩让按钮清晰
+            background = GradientDrawable().apply {
+                cornerRadius = this@FloatWindowView.cornerRadius
+                setColor(Color.argb(0x66, 0, 0, 0)) // 半透明遮罩让按钮清晰
+            }
         }
         private val pauseBtn: ImageButton
         private val controlsBar: LinearLayout
