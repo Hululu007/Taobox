@@ -323,7 +323,7 @@ object PiPFloatManager {
         // 不用 Application context（非 visual，.display 会抛异常）。
         // 拖动边界用系统级 Display 的实时尺寸（DisplayManager.getDisplay，不依赖
         // Activity context——home 后 Activity displayMetrics/display 都可能冻结在横屏值）。
-        private val liveScreen: android.graphics.Point
+        val liveScreen: android.graphics.Point
             get() {
                 val dmr = context.applicationContext.getSystemService(Context.DISPLAY_SERVICE)
                     as? android.hardware.display.DisplayManager
