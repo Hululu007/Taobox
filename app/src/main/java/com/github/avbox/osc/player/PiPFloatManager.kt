@@ -404,34 +404,22 @@ object PiPFloatManager {
                 }
 
             pauseBtn = mk(R.drawable.player_ic_pause, 44f) { manager.listener?.onPauseToggle() }
-            // 中央行：上集 / 播放暂停 / 下集，与快退快进同一水平（底部偏上）
+            // 底部一整行居中放置：快退 / 上集 / 播放暂停 / 下集 / 快进，同一水平线，
+            // 整行水平居中，不贴左右边角，因此不会被圆角裁切，也不需要给某一侧单独加边距。
             controlsBar = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER
+                gravity = Gravity.CENTER_VERTICAL
+                addView(mk(R.drawable.player_ic_replay_10, 26f) { manager.listener?.onSeek(-10) })
                 addView(mk(R.drawable.player_ic_prev, 36f) { manager.listener?.onPrevEpisode() })
                 addView(pauseBtn)
                 addView(mk(R.drawable.player_ic_next, 36f) { manager.listener?.onNextEpisode() })
+                addView(mk(R.drawable.player_ic_forward_10, 26f) { manager.listener?.onSeek(10) })
             }
             controlsOverlay.addView(controlsBar, FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            ).apply { bottomMargin = dp(2f) })
-            // 快退/快进：与中央行（controlsBar）同一水平面，底边对齐；
-            // 中央行 bottomMargin=2dp、按钮高 44dp，侧边按钮高 26dp 时底边距 = 2 + (44-26)/2 = 11dp 居中对齐。
-            // 左右横向边距保持一致，不把某一侧额外往里推。
-            val rewindBtn = mk(R.drawable.player_ic_replay_10, 26f) { manager.listener?.onSeek(-10) }
-            val forwardBtn = mk(R.drawable.player_ic_forward_10, 26f) { manager.listener?.onSeek(10) }
-            controlsOverlay.addView(rewindBtn, FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM or Gravity.START
-            ).apply { leftMargin = dp(8f); bottomMargin = dp(11f) })
-            controlsOverlay.addView(forwardBtn, FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM or Gravity.END
-            ).apply { rightMargin = dp(8f); bottomMargin = dp(11f) })
+            ).apply { bottomMargin = dp(6f) })
             // 放大（返回播放页）：画面正中心
             val expandBtn = mk(R.drawable.ic_play_scale, 30f) { manager.listener?.onExpand() }
             controlsOverlay.addView(expandBtn, FrameLayout.LayoutParams(
@@ -439,19 +427,18 @@ object PiPFloatManager {
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.CENTER
             ))
-            // 退出（关闭）：按用户要求往上放一点，贴到圆角切角上方的安全位置；横向仍留出圆角边距不被切。
+            // 退出（关闭）：右上角，控件层不参与圆角裁剪所以不会被切；按要求往上放一点。
             val closeBtn = mk(R.drawable.player_ic_close, 26f) { manager.listener?.onClose() }
             controlsOverlay.addView(closeBtn, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP or Gravity.END
-            ).apply { topMargin = dp(8f); rightMargin = dp(20f) })
+            ).apply { topMargin = dp(6f); rightMargin = dp(10f) })
             // 点遮罩空白处 = 隐藏控件
             controlsOverlay.setOnClickListener { hideControls() }
-            card.addView(controlsOverlay, FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            ))
+            // 关键：控件层不放进被 clipToOutline 裁圆角的 card 里，否则贴边按钮会被圆角切掉。
+            // 改为加到父窗口（与 card 同级、盖在其上），位置对齐卡片区域，自身不做圆角裁剪。
+            addView(controlsOverlay, generateDefaultLayoutParams())
         }
 
         /** 出现动画：淡入 + 轻微放大，动画期间完成首帧加载，避免突兀。 */
@@ -499,21 +486,38 @@ object PiPFloatManager {
 
         fun setRenderView(view: View) {
             renderView = view
-            // 视频按卡片矩形铺满，不做任何额外内缩/裁切；圆角只由 card 的 outline 裁掉四角，
-            // 画面本体保持初始矩形完整显示（旧版把阴影扩散量算进卡片内缩，视觉上把视频缩了一圈）。
-            (view as? com.github.avbox.osc.player.host.PlayerRenderView)?.setScaleType(
-                com.github.avbox.osc.player.host.RenderMeasure.SCALE_MATCH_PARENT
-            )
+            // 关键修复：不再用 SCALE_MATCH_PARENT——该分支在 RenderMeasure 里返回的是
+            // widthSpec/heightSpec 原始 MeasureSpec 整数（含模式位），不是像素尺寸，
+            // TextureView/SurfaceView 会被量成错误宽度，右侧画面被切掉一块。
+            // 小窗内改用固定像素尺寸的 LayoutParams，随窗口尺寸变化同步更新（见 syncRenderSize），
+            // 视频严格按卡片矩形铺满，圆角只裁四角轮廓，不裁画面内容。
             renderSlot.addView(
                 view,
-                FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    Gravity.CENTER
-                )
+                FrameLayout.LayoutParams(1, 1, Gravity.CENTER)
             )
+            syncRenderSize()
             requestLayout()
             invalidate()
+        }
+
+        /**
+         * 把渲染视图尺寸同步为卡片实际像素宽高（窗口尺寸减去两侧阴影扩散区）。
+         * 同时把 scaleType 设为 SCALE_ORIGINAL 之外的“按容器铺满”路径：这里直接给定
+         * 精确像素 LayoutParams，并让内核按容器尺寸测量（SCALE_MATCH_PARENT 在
+         * RenderMeasure 里返回 MeasureSpec 原始整数会量错宽度，故改由本函数钉死像素尺寸，
+         * 内核 scaleType 用默认自适应即可——容器已是视频比例，不会变形也不会裁切）。
+         */
+        private fun syncRenderSize() {
+            val v = renderView ?: return
+            val p = manager.layoutParamsCopy() ?: return
+            val cw = (p.width - shadowOutset * 2).coerceAtLeast(1)
+            val ch = (p.height - shadowOutset * 2).coerceAtLeast(1)
+            val lp = v.layoutParams as? FrameLayout.LayoutParams ?: return
+            if (lp.width != cw || lp.height != ch) {
+                lp.width = cw
+                lp.height = ch
+                v.layoutParams = lp
+            }
         }
 
         fun detachRenderView(): View? {
@@ -573,9 +577,11 @@ object PiPFloatManager {
         override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
             val w = r - l
             val h = b - t
-            // 窗口尺寸 = 卡片尺寸 + 两侧扩散区；卡片在窗口内按扩散量内缩定位，
-            // 视频/控件按卡片完整尺寸布局，扩散区只承载阴影绘制（dispatchDraw 先画阴影再画子视图）
+            // 窗口尺寸 = 卡片尺寸 + 两侧扩散区；卡片与控件层都对齐同一卡片矩形。
+            // 卡片被 clipToOutline 裁圆角（只影响视频），控件层不裁，按钮不会被圆角切掉。
             card.layout(shadowOutset, shadowOutset, w - shadowOutset, h - shadowOutset)
+            controlsOverlay.layout(shadowOutset, shadowOutset, w - shadowOutset, h - shadowOutset)
+            syncRenderSize()
         }
 
         override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
