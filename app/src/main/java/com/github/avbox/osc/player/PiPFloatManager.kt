@@ -417,19 +417,20 @@ object PiPFloatManager {
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             ).apply { bottomMargin = dp(2f) })
-            // 快退/快进：底部距离不动，只把右侧按钮向内收，避开右下圆角切角
+            // 快退/快进：贴着圆角放会被切角削掉，四角统一往里收到圆角安全区内；底部中央行仍居中不动。
+            // 圆角半径 18dp，按钮 26dp：角部安全边距取 20dp 横向、16dp 纵向，四角对称。
             val rewindBtn = mk(R.drawable.player_ic_replay_10, 26f) { manager.listener?.onSeek(-10) }
             val forwardBtn = mk(R.drawable.player_ic_forward_10, 26f) { manager.listener?.onSeek(10) }
             controlsOverlay.addView(rewindBtn, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM or Gravity.START
-            ).apply { leftMargin = dp(8f); bottomMargin = dp(6f) })
+            ).apply { leftMargin = dp(20f); bottomMargin = dp(16f) })
             controlsOverlay.addView(forwardBtn, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM or Gravity.END
-            ).apply { rightMargin = dp(18f); bottomMargin = dp(6f) })
+            ).apply { rightMargin = dp(20f); bottomMargin = dp(16f) })
             // 放大（返回播放页）：画面正中心
             val expandBtn = mk(R.drawable.ic_play_scale, 30f) { manager.listener?.onExpand() }
             controlsOverlay.addView(expandBtn, FrameLayout.LayoutParams(
@@ -437,13 +438,13 @@ object PiPFloatManager {
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.CENTER
             ))
-            // 退出（关闭）：右上角。顶部距离不动，只把右侧向内收，避开右上圆角切角
+            // 退出（关闭）：右上角。同样放进圆角后的安全区内，不贴矩形角被切。
             val closeBtn = mk(R.drawable.player_ic_close, 26f) { manager.listener?.onClose() }
             controlsOverlay.addView(closeBtn, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP or Gravity.END
-            ).apply { topMargin = dp(4f); rightMargin = dp(18f) })
+            ).apply { topMargin = dp(16f); rightMargin = dp(20f) })
             // 点遮罩空白处 = 隐藏控件
             controlsOverlay.setOnClickListener { hideControls() }
             card.addView(controlsOverlay, FrameLayout.LayoutParams(
