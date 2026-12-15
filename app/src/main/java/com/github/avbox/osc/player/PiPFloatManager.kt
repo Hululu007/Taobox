@@ -111,8 +111,8 @@ object PiPFloatManager {
         videoW: Int,
         videoH: Int,
         listener: OnPiPActionListener,
-        onFailed: ((View) -> Unit)? = null,
         hostScaleType: Int? = null,
+        onFailed: ((View) -> Unit)? = null,
     ): Boolean {
         if (floatView != null) return true
         this.listener = listener
