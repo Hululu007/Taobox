@@ -556,11 +556,11 @@ class DetailActivity : BaseActivity(), PageHost {
             return false
         }
         val vs = kernel.videoSize
-        val ok = com.github.avbox.osc.player.PiPFloatManager.show(this, renderView, vs[0], vs[1], floatListener) { hv ->
+        val ok = com.github.avbox.osc.player.PiPFloatManager.show(this, renderView, vs[0], vs[1], floatListener, {
             // 延迟建窗失败（无权限等）：还回渲染视图，恢复 pipMode
             runCatching { kernel.pipAttachRenderView(hv) }
             runCatching { playContainer?.uiState()?.pipMode = false }
-        }
+        }, kernel.screenScaleType)
         if (!ok) {
             kernel.pipAttachRenderView(renderView)
             com.github.avbox.osc.util.DiagLog.i("PIP", "float show failed")

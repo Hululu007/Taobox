@@ -548,6 +548,14 @@ open class BasePlayerView @JvmOverloads constructor(
     open val videoSize: IntArray
         get() = videoSizePx
 
+    /**
+     * 当前宿主的缩放模式（画面比例设置）。
+     * 悬浮小窗退出时用它把渲染视图的缩放模式立刻恢复——
+     * 否则只能等内核下一次 setScaleType 才纠正，依赖调用顺序，不够稳。
+     */
+    open val screenScaleType: Int
+        get() = currentScaleType
+
     fun currentPlayerState(): Int = playerStateCode
 
     @Suppress("UNUSED_PARAMETER")

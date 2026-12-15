@@ -90,6 +90,9 @@ object PiPFloatManager {
         return android.graphics.Point(p.x, p.y)
     }
 
+    /** 宿主（播放页）的缩放模式快照，退出小窗时用它恢复缩放。 */
+    fun hostScaleTypeSnapshot(): Int? = hostScaleTypeSnapshot
+
     fun layoutParamsCopy(): WindowManager.LayoutParams? = layoutParams
 
     /** 由宿主驱动暂停按钮图标。 */
@@ -109,9 +112,13 @@ object PiPFloatManager {
         videoH: Int,
         listener: OnPiPActionListener,
         onFailed: ((View) -> Unit)? = null,
+        hostScaleType: Int? = null,
     ): Boolean {
         if (floatView != null) return true
         this.listener = listener
+        // 记住宿主的缩放模式：退出小窗时用它把渲染视图的缩放立刻恢复回原样，
+        // 不依赖内核后续那次 setScaleType（那条路依赖调用顺序，不够稳）。
+        hostScaleTypeSnapshot = hostScaleType
         val wm = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
             ?: return false
         windowManager = wm
@@ -129,6 +136,9 @@ object PiPFloatManager {
 
     private var pendingHostView: View? = null
     private var stableCheckRunnable: Runnable? = null
+
+    /** 宿主（播放页）的缩放模式快照：退出小窗时用它恢复渲染视图的缩放。 */
+    private var hostScaleTypeSnapshot: Int? = null
 
     /**
      * 等屏幕方向稳定再建窗：横屏 home 时桌面要转回竖屏，onUserLeaveHint 时刻
@@ -477,10 +487,18 @@ object PiPFloatManager {
             invalidate()
         }
 
-        /** 退出小窗：清掉铺容器覆盖，恢复宿主自己的缩放模式。 */
+        /**
+         * 退出小窗：清掉铺容器覆盖，并把缩放模式【立刻】写回宿主的配置。
+         *
+         * 只清标记是不够的：清掉后要等内核下一次 setScaleType 才会纠正画面比例，
+         * 而那次调用若被跳过就永远不纠正（画面停在铺满状态）。所以这里主动写回，
+         * 让恢复不再依赖调用顺序。
+         */
         fun clearRenderOverride() {
-            (renderView as? com.github.avbox.osc.player.host.PlayerRenderView)
-                ?.setOverrideScaleType(null)
+            val rv = renderView as? com.github.avbox.osc.player.host.PlayerRenderView ?: return
+            rv.setOverrideScaleType(null)
+            val host = manager.hostScaleTypeSnapshot() ?: return
+            rv.setScaleType(host)
         }
 
         fun detachRenderView(): View? {
