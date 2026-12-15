@@ -319,9 +319,27 @@ object PiPFloatManager {
         private var renderView: View? = null
 
         // ===== 控件条（单击呼出，再单击隐藏）=====
-        private val controlsOverlay = FrameLayout(context).apply {
-            visibility = GONE
-            setBackgroundColor(Color.argb(0x66, 0, 0, 0)) // 半透明遮罩让按钮清晰
+        // 遮罩层：半透明黑底 + 按钮。遮罩本身必须按圆角裁剪——否则直角矩形盖在圆角小窗上，
+        // 四个角会露出方块状暗影（用户实测「呼出控件后有四角阴影」）。
+        // 按钮不裁剪（按钮在圆角内侧，本来就完整）。
+        private val controlsOverlay = object : FrameLayout(context) {
+            private val clipPath = android.graphics.Path()
+            private val clipRect = android.graphics.RectF()
+
+            init {
+                visibility = GONE
+                setBackgroundColor(Color.argb(0x66, 0, 0, 0)) // 半透明遮罩让按钮清晰
+            }
+
+            override fun dispatchDraw(canvas: android.graphics.Canvas) {
+                clipRect.set(0f, 0f, width.toFloat(), height.toFloat())
+                clipPath.reset()
+                clipPath.addRoundRect(clipRect, cornerRadius, cornerRadius, android.graphics.Path.Direction.CW)
+                val save = canvas.save()
+                canvas.clipPath(clipPath)
+                super.dispatchDraw(canvas)
+                canvas.restoreToCount(save)
+            }
         }
         private val pauseBtn: ImageButton
         private val controlsBar: LinearLayout
@@ -461,40 +479,22 @@ object PiPFloatManager {
 
         fun setRenderView(view: View) {
             renderView = view
-            // 关键修复：不再用 SCALE_MATCH_PARENT——该分支在 RenderMeasure 里返回的是
-            // widthSpec/heightSpec 原始 MeasureSpec 整数（含模式位），不是像素尺寸，
-            // TextureView/SurfaceView 会被量成错误宽度，右侧画面被切掉一块。
-            // 小窗内改用固定像素尺寸的 LayoutParams，随窗口尺寸变化同步更新（见 syncRenderSize），
-            // 视频严格按卡片矩形铺满，圆角只裁四角轮廓，不裁画面内容。
+            // 用新增的 SCALE_FILL_CONTAINER：按容器铺满并返回真实像素尺寸。
+            // 不能用 SCALE_MATCH_PARENT——它返回 MeasureSpec 原始整数（含模式位），宽度会被量错；
+            // 更不能在此调 setOutputSize——那会重建 Surface 导致播放器重连（画面倍速、返回播放页卡死）。
+            (view as? com.github.avbox.osc.player.host.PlayerRenderView)?.setScaleType(
+                com.github.avbox.osc.player.host.RenderMeasure.SCALE_FILL_CONTAINER
+            )
             renderSlot.addView(
                 view,
-                FrameLayout.LayoutParams(1, 1, Gravity.CENTER)
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    Gravity.CENTER
+                )
             )
-            syncRenderSize()
             requestLayout()
             invalidate()
-        }
-
-        /**
-         * 把渲染视图尺寸钉成窗口实际像素宽高（无阴影扩散区，窗口即视频矩形）。
-         * 不用 SCALE_MATCH_PARENT：该分支在 RenderMeasure 里返回 MeasureSpec 原始整数
-         * （含模式位）当尺寸，会量错宽度导致右侧画面被切。这里直接给精确像素尺寸。
-         */
-        private fun syncRenderSize() {
-            val v = renderView ?: return
-            val p = manager.layoutParamsCopy() ?: return
-            val cw = p.width.coerceAtLeast(1)
-            val ch = p.height.coerceAtLeast(1)
-            val lp = v.layoutParams as? FrameLayout.LayoutParams ?: return
-            if (lp.width != cw || lp.height != ch) {
-                lp.width = cw
-                lp.height = ch
-                v.layoutParams = lp
-            }
-            // 关键：TextureView 的 SurfaceTexture 缓冲区尺寸沿用播放页旧值时，
-            // 画面只渲染到旧宽度，右侧露出卡片黑底（用户实测黑条）。这里同步输出尺寸。
-            // setOutputSize 定义在 TextureRenderHost 接口（仅 TextureView 实现有）。
-            (v as? com.github.avbox.osc.player.host.TextureRenderHost)?.setOutputSize(cw, ch)
         }
 
         fun detachRenderView(): View? {
@@ -551,9 +551,10 @@ object PiPFloatManager {
             val h = b - t
             // 窗口即视频矩形：卡片与控件层都铺满整窗。
             // 卡片用 Path 裁圆角（只影响视频）；控件层不裁，按钮完整显示。
+            // 这里不做任何换面/尺寸钉死动作——缩放时每帧 onLayout 都会触发，
+            // 一旦在这里重建 Surface 就会抽动并让播放器重连。
             card.layout(0, 0, w, h)
             controlsOverlay.layout(0, 0, w, h)
-            syncRenderSize()
         }
 
         /**
