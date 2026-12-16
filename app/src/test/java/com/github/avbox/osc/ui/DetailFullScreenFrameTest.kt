@@ -26,12 +26,13 @@ class DetailFullScreenFrameTest {
 
     @Test
     fun playerFullScreenAlwaysFollowsFullScreenFlag() {
-        // 2026-12-02 修复（5c5708b3）：旋转期间 playerFullScreen 也跟随 fullScreen 标志——
+        // 2026-12-02 修复（5c5708b3）：playerFullScreen 任何时刻都返回 fullScreen——
         // 旧实现（rotating 时返回 !landscapeNow）导致竖屏全屏被当成详情页小窗，
-        // 控件点不出来、手势失效。现行为：任何时刻都返回 fullScreen。
-        assertTrue(DetailFullScreenFrame.playerFullScreen(rotating = true, fullScreen = false, landscapeNow = false))
-        assertTrue(DetailFullScreenFrame.playerFullScreen(rotating = true, fullScreen = false, landscapeNow = true))
+        // 控件点不出来、手势失效。现行为：恒等 fullScreen。
+        assertFalse(DetailFullScreenFrame.playerFullScreen(rotating = true, fullScreen = false, landscapeNow = false))
+        assertFalse(DetailFullScreenFrame.playerFullScreen(rotating = true, fullScreen = false, landscapeNow = true))
         assertTrue(DetailFullScreenFrame.playerFullScreen(rotating = false, fullScreen = true, landscapeNow = false))
+        assertTrue(DetailFullScreenFrame.playerFullScreen(rotating = true, fullScreen = true, landscapeNow = true))
     }
 
     @Test
