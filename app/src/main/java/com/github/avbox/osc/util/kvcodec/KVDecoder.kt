@@ -51,12 +51,9 @@ class KVDecoder private constructor(private val quiet: Boolean) {
         // 注册表优先：容器类型（Map/Collection）泛型在运行期被擦除，defaultValue.javaClass
         // 只能给出裸 HashMap/ArrayList。若裸返回 raw，内层保持 Gson 反序列化的 LinkedHashMap，
         // 后续按期望类型取内层会踩 ClassCastException（NestedMapDefaultValueTest 实锤）。
-        // 触发条件：调用方明确要容器类型（wanted 是 Map/Collection 子类）且注册表登记了该 key
-        // ——此时用注册表的完整泛型类型重解析（raw 可为 JSON 字符串/JsonElement/容器）。
+        // 所以先查注册表拿完整泛型类型重解析；注册表没有该 key 才走下面的短路直返。
         val regType = registeredType(key)
-        val wantedIsContainer = wanted != null &&
-            (Map::class.java.isAssignableFrom(wanted) || Collection::class.java.isAssignableFrom(wanted))
-        if (regType != null && wantedIsContainer && raw != null) {
+        if (regType != null && (raw is Map<*, *> || raw is Collection<*>)) {
             try {
                 val parsed = parse(raw, regType)
                 if (assignable(regType, parsed)) return parsed as T
