@@ -48,7 +48,7 @@ import kotlin.math.roundToInt
  * Geometry and pointer-id handling live in pure Kotlin classes under player/pip and are unit-tested.
  */
 object PiPFloatManager {
-    private class Session(
+    internal class Session(
         val windowManager: WindowManager,
         val view: FloatWindowView,
         val params: WindowManager.LayoutParams,
@@ -275,7 +275,7 @@ object PiPFloatManager {
     }
 
     /** Reads the real default display, never the stopped Activity's frozen resources. */
-    private class DisplayReader(context: Context) {
+    internal class DisplayReader(context: Context) {
         private val appContext = context.applicationContext
         private val displayManager = appContext.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
 
