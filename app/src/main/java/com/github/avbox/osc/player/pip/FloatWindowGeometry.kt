@@ -105,8 +105,16 @@ object FloatWindowGeometry {
         var h = max(1, (w / ratio).roundToInt())
         if (h > limits.maxHeight) {
             h = limits.maxHeight
-            w = max(1, (h * ratio).roundToInt()).coerceIn(limits.minWidth, limits.maxWidth)
-            h = max(1, (w / ratio).roundToInt()).coerceAtMost(limits.maxHeight)
+            val widthAtMaxHeight = max(1, (h * ratio).roundToInt())
+            w = widthAtMaxHeight.coerceIn(limits.minWidth, limits.maxWidth)
+            // If the minimum width forces a tall ratio beyond the height cap, the physical screen
+            // constraint wins over preserving an extreme aspect ratio. Never return an offscreen
+            // frame merely to satisfy a dp preference or a pathological video ratio.
+            h = if (widthAtMaxHeight < limits.minWidth) {
+                limits.maxHeight
+            } else {
+                max(1, (w / ratio).roundToInt()).coerceAtMost(limits.maxHeight)
+            }
         }
         return Size(w, max(1, h))
     }
@@ -265,12 +273,20 @@ class FloatGestureEngine(
                     (pinchStartFrame.height * scale).roundToInt(),
                     limits,
                 )
+                // A pure two-finger translation must remain a translation even when the starting
+                // window is below the current minimum (e.g. after moving to a denser display).
+                // Do not let fitSize silently enlarge it and shift the anchor by half that delta.
+                val finalSize = if (abs(scale - 1f) < 0.001f) {
+                    FloatWindowGeometry.Size(pinchStartFrame.width, pinchStartFrame.height)
+                } else {
+                    size
+                }
                 val x = pinchStartFrame.x + (mid.x - pinchStartMid.x) -
-                    (size.width - pinchStartFrame.width) * anchorX
+                    (finalSize.width - pinchStartFrame.width) * anchorX
                 val y = pinchStartFrame.y + (mid.y - pinchStartMid.y) -
-                    (size.height - pinchStartFrame.height) * anchorY
+                    (finalSize.height - pinchStartFrame.height) * anchorY
                 val next = FloatWindowGeometry.clampPosition(
-                    WindowFrame(x.roundToInt(), y.roundToInt(), size.width, size.height),
+                    WindowFrame(x.roundToInt(), y.roundToInt(), finalSize.width, finalSize.height),
                     screen,
                 )
                 commit(next)
