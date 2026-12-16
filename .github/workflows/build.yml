@@ -64,6 +64,13 @@ jobs:
           done
           keytool -list -keystore .key/app-release.jks -storepass 123456 -alias key0 | grep -E "SHA1|SHA256" | head -2
 
+      - name: Cache Robolectric Android runtime
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented
+          key: robolectric-android-14-10818077-i7-${{ runner.os }}
+          restore-keys: robolectric-android-14-10818077-i7-
+
       - name: Run unit tests
         run: |
           chmod +x gradlew

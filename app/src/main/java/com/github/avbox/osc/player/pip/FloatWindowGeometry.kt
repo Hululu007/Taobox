@@ -62,7 +62,9 @@ object FloatWindowGeometry {
         val maxWidth = max(1, min((screen.width * MAX_WIDTH_FRACTION).roundToInt(), screen.width))
         // On a narrow split-screen display the physical width wins over the dp preference.
         val minWidth = min(preferredMinWidth, maxWidth)
-        val maxHeight = max(1, min((screen.height * MAX_HEIGHT_FRACTION).roundToInt(), screen.height))
+        // Floor the physical cap: rounding 0.78 * height upward can otherwise produce a frame one
+        // pixel taller than the policy allows (and than callers reasonably assert).
+        val maxHeight = max(1, min((screen.height * MAX_HEIGHT_FRACTION).toInt(), screen.height))
         return SizeLimits(minWidth, maxWidth, maxHeight, ratio)
     }
 
