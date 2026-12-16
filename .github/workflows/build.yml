@@ -69,11 +69,23 @@ jobs:
           chmod +x gradlew
           ./gradlew testReleaseUnitTest --no-daemon --stacktrace > test.log 2>&1 || {
             echo "::error::unit tests failed"
-            grep -E "FAILED|BUILD FAILED|> Task :app:testReleaseUnitTest" test.log | head -60
-            tail -40 test.log
+            grep -B2 -A 18 "What went wrong" test.log | head -80
+            grep -E "Caused by|FAILED|e: " test.log | head -80
+            tail -30 test.log
             exit 1
           }
           grep -E "tests? (completed|passed)|BUILD SUCCESSFUL" test.log | tail -5
+
+      - name: Upload test report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-report
+          path: |
+            test.log
+            app/build/reports/tests/
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Build release APK (fixed signature)
         run: |
