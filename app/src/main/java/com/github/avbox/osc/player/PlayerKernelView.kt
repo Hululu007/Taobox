@@ -171,16 +171,13 @@ class PlayerKernelView : BasePlayerView, DrawHandler.Callback {
         playerFrame.requestLayout()
         playerFrame.invalidate()
         view.post {
-            // 清矩形缓存确保重新通知（悬浮窗尺寸与播放页不同）
+            // The same SurfaceTexture and Surface survive a TextureView reparent. Re-measure and
+            // restore its native decoder buffer, but do not create another Surface wrapper: doing
+            // so forces an unnecessary codec output-surface switch and can flash on resume.
             lastVideoRect = null
             notifyVideoRect()
-            // 关键：reparent 后必须重推输出分辨率 + 换面。
-            // TextureView 建层时会把 defaultBufferSize 改回视图尺寸（悬浮窗的小尺寸），
-            // 不重推视频原生尺寸并重建面，解码帧就按小缓冲渲染 → 放大回播放页画面被裁切。
             pushRenderOutputResolution()
-            (renderView() as? com.github.avbox.osc.player.host.TextureRenderHost)?.refreshSurface()
-            // 暂停态回挂：attach 时 coverVideoFrame 盖了黑罩，但暂停没有新帧触发
-            // showVideoFrame，黑罩会一直盖住画面。这里主动揭开。
+            // A paused video produces no new frame to lift the cover automatically.
             hideVideoFrameCover()
         }
     }

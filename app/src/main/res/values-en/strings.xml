@@ -641,4 +641,6 @@
     <string name="osd_tunnel">Tunnel</string>
     <string name="osd_preload">Preload</string>
     <string name="osd_cache">Cache</string>
+    <string name="pip_close">Close floating player</string>
+    <string name="player_seek_backward">Back 10 seconds</string>
 </resources>

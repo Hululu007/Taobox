@@ -594,6 +594,14 @@ class DetailActivity : BaseActivity(), PageHost {
         com.github.avbox.osc.player.PiPStateProvider {
         override fun isFloatPlaying(): Boolean = playContainer?.kernelView?.isPlaying == true
 
+        override fun hasPreviousEpisode(): Boolean = (vm.vodInfo?.playIndex ?: 0) > 0
+
+        override fun hasNextEpisode(): Boolean {
+            val info = vm.vodInfo ?: return false
+            val episodes = info.seriesMap?.get(info.playFlag) ?: return false
+            return (info.playIndex ?: 0) + 1 < episodes.size
+        }
+
         override fun onPauseToggle() {
             val kernel = playContainer?.kernelView ?: return
             val wasPlaying = kernel.isPlaying
@@ -631,10 +639,14 @@ class DetailActivity : BaseActivity(), PageHost {
         }
 
         override fun onClose() {
-            // 叉掉小窗：停引擎 + 关播放页，后台无声
+            // Close is terminal. Restore the host state before releasing the engine so onDestroy
+            // cannot mistake this intentional close for an unfinished PiP transition.
+            val container = playContainer
             com.github.avbox.osc.player.PiPFloatManager.hide { view ->
-                runCatching { playContainer?.kernelView?.pipAttachRenderView(view) }
+                runCatching { container?.kernelView?.pipAttachRenderView(view) }
             }
+            container?.uiState()?.pipMode = false
+            container?.danmuLoadController?.setOverlayHidden(false)
             com.github.avbox.osc.util.DiagLog.i("PIP", "float closed by user: stop playback")
             stopPlaybackForPipClosed()
             finish()
@@ -750,7 +762,13 @@ class DetailActivity : BaseActivity(), PageHost {
     override fun onDestroy() {
         // 悬浮小窗兜底清理：播放页销毁时移除悬浮窗（引擎释放由下方 pipMode 逻辑覆盖）
         if (com.github.avbox.osc.player.PiPFloatManager.isShowing) {
-            com.github.avbox.osc.player.PiPFloatManager.hide { }
+            val container = playContainer
+            com.github.avbox.osc.player.PiPFloatManager.hide { view ->
+                runCatching { container?.kernelView?.pipAttachRenderView(view) }
+            }
+            container?.uiState()?.pipMode = false
+            // The overlay is gone; never leave audio playing without a visible host.
+            stopPlaybackForPipClosed()
             com.github.avbox.osc.util.DiagLog.i("PIP", "float removed on destroy")
         }
         // 叉掉画中画兜底：正常扩大回前台不会销毁 Activity（onPictureInPictureModeChanged(false)

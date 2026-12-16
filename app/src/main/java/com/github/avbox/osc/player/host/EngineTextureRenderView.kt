@@ -162,10 +162,17 @@ class EngineTextureRenderView(
         val existing = texture
         if (existing != null) {
             setSurfaceTexture(existing)
-            // 复用旧 texture 时也要重设 buffer 尺寸：reparent 后 TextureView 建层
-            // 会把 defaultBufferSize 改成新视图尺寸，不重设就按错误尺寸渲染（裁切）
+            // Reparenting recreates the hardware layer, not the SurfaceTexture. Restore the native
+            // decoder buffer and keep the existing Surface binding; replacing the wrapper here is
+            // an unnecessary output-surface switch and causes a visible flash/stall.
             applyOutputBufferSize()
-            refreshSurface()
+            val currentSurface = surface
+            if (currentSurface != null && currentSurface.isValid) {
+                mediaPlayer?.setSurface(currentSurface)
+                notifySurfaceReady()
+            } else {
+                refreshSurface()
+            }
             return
         }
         texture = surfaceTexture

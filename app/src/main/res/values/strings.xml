@@ -649,4 +649,6 @@
     <string name="osd_tunnel">隧道</string>
     <string name="osd_preload">预载</string>
     <string name="osd_cache">缓存</string>
+    <string name="pip_close">关闭小窗</string>
+    <string name="player_seek_backward">后退10秒</string>
 </resources>
