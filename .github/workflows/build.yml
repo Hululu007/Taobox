@@ -67,7 +67,19 @@ jobs:
       - name: Run unit tests
         run: |
           chmod +x gradlew
-          ./gradlew testReleaseUnitTest --no-daemon --stacktrace > test.log 2>&1 || {
+          # AGP9 + 兼容开关下单测任务名不固定，自动探测
+          ./gradlew :app:tasks --all --no-daemon > tasks.log 2>&1 || true
+          TASK=$(grep -oE ":app:test[A-Za-z]*UnitTest\b" tasks.log | sort -u | head -1)
+          if [ -z "$TASK" ]; then
+            TASK=$(grep -oE "test[A-Za-z]*UnitTest\b" tasks.log | sort -u | head -1)
+          fi
+          if [ -z "$TASK" ]; then
+            echo "::error::no unit test task found; available test tasks:"
+            grep -iE "test" tasks.log | head -40
+            exit 1
+          fi
+          echo "using test task: $TASK"
+          ./gradlew "$TASK" --no-daemon --stacktrace > test.log 2>&1 || {
             echo "::error::unit tests failed"
             grep -B2 -A 18 "What went wrong" test.log | head -80
             grep -E "Caused by|FAILED|e: " test.log | head -80
