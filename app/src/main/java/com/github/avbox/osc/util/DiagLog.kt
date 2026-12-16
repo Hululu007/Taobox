@@ -16,6 +16,9 @@ import java.util.concurrent.LinkedBlockingQueue
  */
 object DiagLog {
 
+    /** 轮转阈值：diag.log 超 4MB 时旧日志转 .1 备份（file() 用，测试锚定用）。 */
+    const val ROTATE_THRESHOLD_BYTES: Long = 4L * 1024 * 1024
+
     private val queue = LinkedBlockingQueue<String>(16384)
     private var writer: Thread? = null
 
@@ -30,6 +33,9 @@ object DiagLog {
         return v
     }
 
+    /** 日志超阈值即应轮转（.1 备份）。纯函数便于测试。 */
+    fun shouldRotate(sizeBytes: Long): Boolean = sizeBytes > ROTATE_THRESHOLD_BYTES
+
     fun setEnabled(value: Boolean) {
         enabled = value
         runCatching { KV.put(KVKeys.DIAG_LOG_ENABLED, value) }
@@ -43,8 +49,8 @@ object DiagLog {
             null
         } ?: return null
         val f = File(dir, "diag.log")
-        // 轮转而非直接删：超 4MB 时旧日志留一份 .1 备份再开新文件，排查可翻上一段
-        if (f.length() > 4L * 1024 * 1024) {
+        // 轮转而非直接删：超阈值时旧日志留一份 .1 备份再开新文件，排查可翻上一段
+        if (f.length() > ROTATE_THRESHOLD_BYTES) {
             runCatching {
                 val backup = File(dir, "diag.log.1")
                 if (backup.exists()) backup.delete()
