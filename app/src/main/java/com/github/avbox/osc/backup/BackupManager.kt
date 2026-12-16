@@ -168,7 +168,7 @@ object BackupManager {
                     if (dir.canWrite()) return dir
                 }
             } catch (e: Exception) {
-                AppLog.e("Backup", "自定义备份目录解析失败，回退内部存储: ${e.message}")
+                AppLog.e("Backup", "自定义备份目录解析失败，回退内部存储", e)
             }
         }
         return File(context.filesDir, BACKUP_DIR).apply { mkdirs() }
@@ -279,7 +279,7 @@ object BackupManager {
                     }
                 } catch (e: Exception) {
                     // SAF 复制失败不影响内部备份，但必须留痕——否则用户"云目录没有备份"无线索
-                    AppLog.e("Backup", "SAF 备份复制失败: ${e.message}")
+                    AppLog.e("Backup", "SAF 备份复制失败", e)
                 }
             }
 
