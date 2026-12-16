@@ -24,6 +24,7 @@ class VideoGestureHandlerTest {
     }
 
     private fun session(
+        pipMode: Boolean = false,
         inPlayback: Boolean = true,
         canChangePosition: Boolean = true,
         enableInNormal: Boolean = true,
@@ -39,7 +40,7 @@ class VideoGestureHandlerTest {
         edge: Boolean = false,
         fromTopBand: Boolean = false,
     ) = VideoGestureSession(
-        inPlayback, canChangePosition, enableInNormal, fullScreen, locked, previewMode,
+        pipMode, inPlayback, canChangePosition, enableInNormal, fullScreen, locked, previewMode,
         paused, gestureEnabled, verticalSlidingDisabled, width, height, screenWidth, edge, fromTopBand,
     )
 
