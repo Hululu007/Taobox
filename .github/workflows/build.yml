@@ -67,15 +67,15 @@ jobs:
       - name: Run unit tests
         run: |
           chmod +x gradlew
-          # AGP9 + 兼容开关下单测任务名不固定，自动探测
-          ./gradlew :app:tasks --all --no-daemon > tasks.log 2>&1 || true
-          TASK=$(grep -oE ":app:test[A-Za-z]*UnitTest\b" tasks.log | sort -u | head -1)
-          if [ -z "$TASK" ]; then
-            TASK=$(grep -oE "test[A-Za-z]*UnitTest\b" tasks.log | sort -u | head -1)
-          fi
+          # AGP9 默认只为 debug 变体建单测任务；release 单测默认禁用（AGP 行为）。
+          # 依次尝试已知任务名，全部不存在才报错并列出可用任务。
+          TASK=""
+          for cand in :app:testDebugUnitTest :app:test; do
+            if ./gradlew "$cand" --no-daemon --dry-run > /dev/null 2>&1; then TASK="$cand"; break; fi
+          done
           if [ -z "$TASK" ]; then
             echo "::error::no unit test task found; available test tasks:"
-            grep -iE "test" tasks.log | head -40
+            ./gradlew :app:tasks --all --no-daemon 2>&1 | grep -iE "test" | head -40 || true
             exit 1
           fi
           echo "using test task: $TASK"
