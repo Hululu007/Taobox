@@ -175,12 +175,13 @@ class VideoGestureHandlerTest {
     }
 
     @Test
-    fun verticalDragRejectedInNormalStateWhenDisabled() {
+    fun verticalDragAllowedInNormalStateWhenNotDisabled() {
+        // 竖屏手势修复后（VerticalSlidingDisabled 才拦），normal 态竖滑放行
         val r = Recorder()
         val h = VideoGestureHandler(r)
         h.beginSession(session(fullScreen = false, enableInNormal = false), 200f, 300f)
-        assertFalse(h.onMove(200f, 400f, slop = 8f))
-        assertTrue(r.calls.isEmpty())
+        assertTrue(h.onMove(200f, 400f, slop = 8f))
+        assertTrue(r.calls.any { it.startsWith("brightness") || it.startsWith("volume") })
     }
 
     @Test
@@ -199,12 +200,13 @@ class VideoGestureHandlerTest {
     }
 
     @Test
-    fun previewModeRejectsVerticalDrag() {
+    fun previewModeAllowsVerticalDragForBrightnessVolume() {
+        // previewMode 不再禁竖滑（竖屏手势修复）：内嵌小窗上下滑也可调亮度/音量
         val r = Recorder()
         val h = VideoGestureHandler(r)
         h.beginSession(session(previewMode = true), 200f, 300f)
-        assertFalse(h.onMove(200f, 400f, slop = 8f))
-        assertTrue(r.calls.isEmpty())
+        assertTrue(h.onMove(200f, 400f, slop = 8f))
+        assertTrue(r.calls.any { it.startsWith("brightness") || it.startsWith("volume") })
     }
 
     @Test
@@ -395,11 +397,13 @@ class VideoGestureHandlerTest {
     fun smallVerticalMoveBelowCommitThresholdDoesNothing() {
         val r = Recorder()
         val h = VideoGestureHandler(r)
+        // height=600 × commitFraction 0.02 = 12px 提交阈值；40px < slop 之外且 < 12px 不可能，
+        // 这里用 10px（超过 slop=8 触发 moved 但低于提交阈值）
         h.beginSession(session(), 300f, 300f)
-        assertFalse(h.onMove(300f, 340f, slop = 8f))
-        assertFalse(h.onMove(300f, 360f, slop = 8f))
-        assertTrue("未越阈值不该改亮度", r.calls.none { it.startsWith("brightness") })
-        assertTrue("未越阈值不该改音量", r.calls.none { it.startsWith("volume") })
+        assertFalse(h.onMove(300f, 310f, slop = 8f))
+        assertFalse(h.onMove(300f, 311f, slop = 8f))
+        assertTrue("未越提交阈值不该改亮度", r.calls.none { it.startsWith("brightness") })
+        assertTrue("未越提交阈值不该改音量", r.calls.none { it.startsWith("volume") })
     }
 
     @Test
@@ -412,11 +416,12 @@ class VideoGestureHandlerTest {
     }
 
     @Test
-    fun smallHorizontalMoveDoesNotSeek() {
+    fun smallHorizontalMoveBelowCommitThresholdDoesNotSeek() {
         val r = Recorder()
         val h = VideoGestureHandler(r)
+        // dx=10px < 提交阈值 12px：触发 moved 但方向未提交，不产生 seekPreview
         h.beginSession(session(), 300f, 300f)
-        assertFalse(h.onMove(340f, 302f, slop = 8f))
+        assertFalse(h.onMove(310f, 302f, slop = 8f))
         assertTrue("小幅横移不该 seek,实际: ${r.calls}", r.calls.none { it.startsWith("seekPreview") })
     }
 
@@ -434,7 +439,10 @@ class VideoGestureHandlerTest {
         val r = Recorder()
         val h = VideoGestureHandler(r)
         h.beginSession(session(), 300f, 300f)
-        assertFalse(h.onMove(340f, 302f, slop = 8f))
+        // 第一帧 dx=10 未达提交阈值 → false 且无回调
+        assertFalse(h.onMove(310f, 302f, slop = 8f))
+        assertTrue(r.calls.none { it.startsWith("seekPreview") })
+        // 第二帧越过阈值（dx=200 > 12）→ 提交为 SEEK 并立即上报一次 preview
         assertTrue(h.onMove(500f, 302f, slop = 8f))
         assertTrue(r.calls.any { it.startsWith("seekPreview") })
     }

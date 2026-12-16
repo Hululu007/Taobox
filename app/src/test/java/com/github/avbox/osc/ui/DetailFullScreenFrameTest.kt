@@ -25,19 +25,21 @@ class DetailFullScreenFrameTest {
     }
 
     @Test
-    fun playerFullScreenInvertsLandscapeWhileExitingRotation() {
-        assertFalse(DetailFullScreenFrame.playerFullScreen(rotating = true, fullScreen = false, landscapeNow = true))
+    fun playerFullScreenAlwaysFollowsFullScreenFlag() {
+        // 2026-12-02 修复（5c5708b3）：旋转期间 playerFullScreen 也跟随 fullScreen 标志——
+        // 旧实现（rotating 时返回 !landscapeNow）导致竖屏全屏被当成详情页小窗，
+        // 控件点不出来、手势失效。现行为：任何时刻都返回 fullScreen。
         assertTrue(DetailFullScreenFrame.playerFullScreen(rotating = true, fullScreen = false, landscapeNow = false))
+        assertTrue(DetailFullScreenFrame.playerFullScreen(rotating = true, fullScreen = false, landscapeNow = true))
+        assertTrue(DetailFullScreenFrame.playerFullScreen(rotating = false, fullScreen = true, landscapeNow = false))
     }
 
     @Test
-    fun theTwoFramesStayOppositeWhileRotating() {
-        listOf(false, true).forEach { fullScreen ->
-            listOf(false, true).forEach { landscapeNow ->
-                val box = DetailFullScreenFrame.fullBox(rotating = true, fullScreen, landscapeNow)
-                val player = DetailFullScreenFrame.playerFullScreen(rotating = true, fullScreen, landscapeNow)
-                assertTrue(box != player)
-            }
-        }
+    fun fullBoxInvertsLandscapeWhileRotating() {
+        // fullBox 在旋转期间跟随 landscapeNow（与 playerFullScreen 相反，两帧保持互补）
+        assertTrue(DetailFullScreenFrame.fullBox(rotating = true, fullScreen = false, landscapeNow = true))
+        assertFalse(DetailFullScreenFrame.fullBox(rotating = true, fullScreen = false, landscapeNow = false))
+        assertTrue(DetailFullScreenFrame.fullBox(rotating = true, fullScreen = true, landscapeNow = true))
+        assertFalse(DetailFullScreenFrame.fullBox(rotating = true, fullScreen = true, landscapeNow = false))
     }
 }

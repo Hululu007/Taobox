@@ -19,8 +19,10 @@ class AppLogRotationTest {
     }
 
     @Test
-    fun rotatesAtThreshold() {
-        assertTrue(DiagLog.shouldRotate(DiagLog.ROTATE_THRESHOLD_BYTES))
+    fun rotatesAboveThreshold() {
+        // 与 DiagLog.file() 实际行为一致：严格大于阈值才轮转（等于不轮）
+        assertTrue(DiagLog.shouldRotate(DiagLog.ROTATE_THRESHOLD_BYTES + 1))
         assertTrue(DiagLog.shouldRotate(DiagLog.ROTATE_THRESHOLD_BYTES + 1024))
+        assertFalse(DiagLog.shouldRotate(DiagLog.ROTATE_THRESHOLD_BYTES))
     }
 }

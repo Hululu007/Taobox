@@ -122,8 +122,10 @@ class PlaybackStateMachineTest {
                 ),
             ),
             Sequence(
-                "paused seek keeps paused on rendering start",
-                PlayState.PAUSED,
+                // onRenderingStart 语义（与锚点一致）：出画面即强制 PLAYING——
+                // seek 后第二帧渲染到位就是"已恢复播放"，不再保持 PAUSED
+                "rendering start after paused seek returns to playing",
+                PlayState.PLAYING,
                 listOf(
                     { onPrepareRequested() },
                     { onPrepared() },

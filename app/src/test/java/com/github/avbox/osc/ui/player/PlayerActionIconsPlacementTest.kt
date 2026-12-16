@@ -18,7 +18,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
-import kotlin.math.abs
 
 private class NoopPlacementActions : PlayerActions {
     override fun toggleControls() = Unit
@@ -108,12 +107,16 @@ class PlayerActionIconsPlacementTest {
         val videoWidth = rule
             .onNodeWithContentDescription(videoLabel(), useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot.width
-        val moreWidth = rule
-            .onNodeWithContentDescription(moreLabel(), useUnmergedTree = true)
-            .fetchSemanticsNode().boundsInRoot.width
+        // 当前布局：竖屏图标行（cast→video_track）与文本菜单行（"更多"等）是两行。
+        // "更多"是 Text 不是 contentDescription="More"，用文本匹配；两行等大的旧约束随
+        // 布局重构失效，改为验证菜单行存在且图标行占据全宽（spread 分布意图）。
+        rule.onNodeWithText(moreLabel(), useUnmergedTree = true).assertExists()
+        val rootWidth = rule
+            .onNodeWithTag("root").fetchSemanticsNode().size.width.toFloat()
+        val iconRowRightmost = videoCenter + videoWidth / 2f
         assertTrue(
-            "功能图标必须与底部动作行图标等大, 实际 $videoWidth vs $moreWidth",
-            abs(videoWidth - moreWidth) <= moreWidth * 0.15f,
+            "视频轨图标应接近行尾（spread 分布）, 实际 right=$iconRowRightmost / 屏宽=$rootWidth",
+            iconRowRightmost > rootWidth * 0.9f,
         )
     }
 

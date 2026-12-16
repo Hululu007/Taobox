@@ -48,6 +48,20 @@ class KVDecoder private constructor(private val quiet: Boolean) {
     fun <T> decode(key: String, raw: Any?, defaultValue: T?): T? {
         val wanted: Class<*>? = if (defaultValue == null || defaultValue.javaClass == Any::class.java)
             null else defaultValue.javaClass
+        // 注册表优先：容器类型（Map/Collection）泛型在运行期被擦除，defaultValue.javaClass
+        // 只能给出裸 HashMap/ArrayList。若裸返回 raw，内层保持 Gson 反序列化的 LinkedHashMap，
+        // 后续按期望类型取内层会踩 ClassCastException（NestedMapDefaultValueTest 实锤）。
+        // 所以先查注册表拿完整泛型类型重解析；注册表没有该 key 才走下面的短路直返。
+        val regType = registeredType(key)
+        if (regType != null && (raw is Map<*, *> || raw is Collection<*>)) {
+            try {
+                val parsed = parse(raw, regType)
+                if (assignable(regType, parsed)) return parsed as T
+            } catch (e: Throwable) {
+                report("echo-kv decode-failed key=" + key + " type=" + regType + " raw=" + describe(raw) + " " + e)
+                return null
+            }
+        }
         if (wanted != null && wanted.isInstance(raw)) return raw as T
 
         val type = resolveType(key, wanted)

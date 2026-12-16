@@ -271,9 +271,12 @@ class BootGuardTest {
     }
 
     @Test
-    fun unknownCrashCountsAsSourceRelated() {
+    fun unknownCrashWithoutSourceFramesDoesNotDisable() {
+        // 2026-12 前后行为对齐锚点：looksSourceRelated 是正向判定——
+        // 栈链里没有源 jar 包名帧就返回 false（null 崩溃例外，保守视为源相关）。
+        // 空/未知栈不计入源崩溃，避免非源异常误禁 jar。
         val empty = crashWith()
-        assertTrue(BootGuard.looksSourceRelated(empty))
+        assertFalse(BootGuard.looksSourceRelated(empty))
         assertTrue(BootGuard.looksSourceRelated(null))
     }
 }
