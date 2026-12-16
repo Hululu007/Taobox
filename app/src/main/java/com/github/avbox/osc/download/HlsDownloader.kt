@@ -161,9 +161,10 @@ class HlsDownloader(
         val hosts = segments.mapNotNull { seg ->
             runCatching { java.net.URL(seg.url).host }.getOrNull()
         }.distinct()
-        // 慢节点路由：本次任务的清单 host 集合（同主域才互换），任务级隔离
-        HlsHostRouter.reset()
-        val routedHosts = HlsHostRouter.hostsOf(playlist)
+        // 慢节点路由：本次任务的清单 host 集合（同主域才互换）。每个任务一份实例，
+        // 并发任务互不污染（旧全局单例会被并发任务的 reset() 互相清样本）。
+        val router = HlsHostRouter()
+        val routedHosts = router.hostsOf(playlist)
         if (hosts.isNotEmpty()) {
             val dnsPool = java.util.concurrent.Executors.newFixedThreadPool(hosts.size)
             hosts.forEach { h ->
@@ -264,11 +265,11 @@ class HlsDownloader(
                     val seg = segments[submitted]
                     val future = completion.submit {
                         // 慢节点熔断：host 被拉黑时原地换清单内最快节点；计时上报
-                        val url = HlsHostRouter.reroute(seg.url, routedHosts)
+                        val url = router.reroute(seg.url, routedHosts)
                         val t0 = System.currentTimeMillis()
                         val r = runCatching { fetchSegmentBytes(seg.copy(url = url), keyCache) }
-                            .onSuccess { HlsHostRouter.record(hostOf(url), System.currentTimeMillis() - t0) }
-                            .onFailure { HlsHostRouter.record(hostOf(url), 30_000) }
+                            .onSuccess { router.record(hostOf(url), System.currentTimeMillis() - t0) }
+                            .onFailure { router.record(hostOf(url), 30_000) }
                         r.getOrNull()
                     }
                     pending[submitted] = future

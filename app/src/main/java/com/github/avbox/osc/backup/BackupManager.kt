@@ -3,6 +3,7 @@ package com.github.avbox.osc.backup
 import android.content.Context
 import android.util.Base64
 import com.github.avbox.osc.data.AppDataManager
+import com.github.avbox.osc.util.AppLog
 import com.github.avbox.osc.util.KV
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
@@ -166,7 +167,9 @@ object BackupManager {
                     dir.mkdirs()
                     if (dir.canWrite()) return dir
                 }
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                AppLog.e("Backup", "自定义备份目录解析失败，回退内部存储: ${e.message}")
+            }
         }
         return File(context.filesDir, BACKUP_DIR).apply { mkdirs() }
     }
@@ -274,7 +277,10 @@ object BackupManager {
                             .drop(keepCount)
                             .forEach { it.delete() }
                     }
-                } catch (_: Exception) { /* SAF复制失败不影响内部备份 */ }
+                } catch (e: Exception) {
+                    // SAF 复制失败不影响内部备份，但必须留痕——否则用户"云目录没有备份"无线索
+                    AppLog.e("Backup", "SAF 备份复制失败: ${e.message}")
+                }
             }
 
             progress?.onProgress(100, "备份成功: ${file.name}")

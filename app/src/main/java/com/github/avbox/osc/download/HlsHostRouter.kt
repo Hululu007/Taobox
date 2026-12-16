@@ -17,15 +17,17 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * 单 host 清单（wasu）自动无效，零开销。
  */
-object HlsHostRouter {
+class HlsHostRouter {
 
-    private const val TAG = "HlsRouter"
-    /** 最少样本数：避免一次抖动就拉黑。 */
-    private const val MIN_SAMPLES = 4
-    /** 判慢倍率：平均耗时 ≥ 清单最快 host 的 1.8 倍。 */
-    private const val SLOW_RATIO = 1.8
-    /** 拉黑冷却。 */
-    private const val COOLDOWN_MS = 60_000L
+    private companion object {
+        const val TAG = "HlsRouter"
+        /** 最少样本数：避免一次抖动就拉黑。 */
+        const val MIN_SAMPLES = 4
+        /** 判慢倍率：平均耗时 ≥ 清单最快 host 的 1.8 倍。 */
+        const val SLOW_RATIO = 1.8
+        /** 拉黑冷却。 */
+        const val COOLDOWN_MS = 60_000L
+    }
 
     private val samples = ConcurrentHashMap<String, MutableList<Long>>()
     private val bannedUntil = ConcurrentHashMap<String, Long>()
@@ -119,10 +121,4 @@ object HlsHostRouter {
         playlist.segments.mapNotNull { seg ->
             runCatching { java.net.URL(seg.url).host }.getOrNull()
         }.distinct()
-
-    /** 任务结束清理（防跨任务样本污染）。 */
-    fun reset() {
-        samples.clear()
-        bannedUntil.clear()
-    }
 }
