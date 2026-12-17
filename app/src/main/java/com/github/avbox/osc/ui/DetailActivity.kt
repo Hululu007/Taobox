@@ -511,8 +511,12 @@ class DetailActivity : BaseActivity(), PageHost {
         com.github.avbox.osc.util.DiagLog.i("PIP", "tryEnterPip: setting=${com.github.avbox.osc.util.KV.get(com.github.avbox.osc.util.KVKeys.PIP_ON_LEAVE, false)} state=${playContainer?.viewBridge()?.playState()} overlay=${android.provider.Settings.canDrawOverlays(this)}")
         if (!com.github.avbox.osc.util.KV.get(com.github.avbox.osc.util.KVKeys.PIP_ON_LEAVE, false)) return
         val container = playContainer ?: return
-        // 只是暂停在详情页时不必进画中画
-        if (container.viewBridge().playState() != com.github.avbox.osc.player.core.PlayState.PLAYING) return
+        // BUFFERING is still an active playback intent: network stalls must not turn Home into a
+        // silent pause and skip PiP. Only an explicit pause/idle/error should stay in the page.
+        val state = container.viewBridge().playState()
+        if (state != com.github.avbox.osc.player.core.PlayState.PLAYING &&
+            state != com.github.avbox.osc.player.core.PlayState.BUFFERING
+        ) return
         // 进小窗前先收起所有呼出的控件，避免残留
         runCatching {
             container.uiState().pipMode = true

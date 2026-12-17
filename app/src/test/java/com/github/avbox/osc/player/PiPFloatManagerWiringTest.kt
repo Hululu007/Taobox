@@ -71,6 +71,13 @@ class PiPFloatManagerWiringTest {
     }
 
     @Test
+    fun bufferingStillEntersPipOnHome() {
+        val entry = detail.substringAfter("private fun tryEnterPip()").substringBefore("private fun enterPipFloat()")
+        assertTrue(entry.contains("PlayState.BUFFERING"))
+        assertTrue(entry.contains("state != com.github.avbox.osc.player.core.PlayState.PLAYING"))
+    }
+
+    @Test
     fun controlsHaveAccessibilityAndBoundaryState() {
         assertTrue(manager.contains("contentDescription"))
         assertTrue(manager.contains("hasPreviousEpisode()"))
