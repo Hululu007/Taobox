@@ -126,6 +126,9 @@ jobs:
           test -f "$SRC" || { echo "::error::未找到 release APK"; exit 1; }
           APKSIGNER="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner -type f | sort -r | head -n1)"
           "$APKSIGNER" verify --print-certs "$SRC" | tee sign.txt
+          # R8 cannot see LayoutInflater's reflective constructor calls. Verify every app-owned
+          # custom View referenced by layout XML actually survived shrinking into the APK.
+          python3 .github/scripts/verify_xml_views.py "$SRC"
           OUT="TaoBox.apk"
           cp "$SRC" "$OUT"
           echo "path=$OUT" >> "$GITHUB_OUTPUT"
