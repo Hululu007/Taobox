@@ -78,6 +78,13 @@ class PiPFloatManagerWiringTest {
     }
 
     @Test
+    fun rootViewConsumesTapWhenTextureDoesNot() {
+        assertTrue(manager.contains("isClickable = true"))
+        assertTrue(manager.contains("override fun onTouchEvent"))
+        assertTrue(manager.contains("gesture.up"))
+    }
+
+    @Test
     fun controlsHaveAccessibilityAndBoundaryState() {
         assertTrue(manager.contains("contentDescription"))
         assertTrue(manager.contains("hasPreviousEpisode()"))

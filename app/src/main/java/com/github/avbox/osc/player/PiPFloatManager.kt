@@ -378,6 +378,11 @@ object PiPFloatManager {
 
         init {
             setBackgroundColor(Color.TRANSPARENT)
+            // A plain ViewGroup is not clickable by default. TextureView also does not consume
+            // touches, so without this the root never receives ACTION_UP and single-tap controls
+            // cannot appear even though the overlay window itself is touchable.
+            isClickable = true
+            isFocusable = false
             addView(card, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
             card.addView(renderSlot, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
