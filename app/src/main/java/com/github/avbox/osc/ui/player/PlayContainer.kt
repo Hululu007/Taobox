@@ -196,7 +196,13 @@ class PlayContainer(activity: Activity) : FrameLayout(activity), CustomAdapt, Pl
         if (engine?.attachedPage() !== this) return
         if (TextUtils.isEmpty(scheduler.startedPlaybackKey())) return
         val cfg = scheduler.playerCfg() ?: return
-        if (cfg.optInt("pr", 1) != 1) return
+        // PiP requires TextureView even when the source config still contains pr=1. Rebuilding a
+        // SurfaceView here makes the next Home gesture reject reparenting and silently pause.
+        val renderType = if (com.github.avbox.osc.util.KV.get(
+                com.github.avbox.osc.util.KVKeys.PIP_ON_LEAVE, false,
+            )
+        ) 0 else cfg.optInt("pr", 1)
+        if (renderType != 1) return
         view.rebuildRenderView(1)
         AppLog.i("echo-p2 rebuild render view after background")
     }

@@ -42,7 +42,13 @@ class PlaybackConfigDelegate(private val host: Host) {
             if (configuredType == 0 || configuredType == 1 || !PlayerCatalog.exists(configuredType)) {
                 cfg.put("pl", 2)
             }
-            cfg.put("pr", KV.get(KVKeys.PLAY_RENDER, 1))
+            // Keep the effective render type in the session config, not only in the view factory.
+            // Otherwise background recovery/takeover reads pr=1 and recreates a SurfaceView that
+            // cannot be reparented into the floating window.
+            cfg.put(
+                "pr",
+                if (KV.get(KVKeys.PIP_ON_LEAVE, false)) 0 else KV.get(KVKeys.PLAY_RENDER, 1),
+            )
             if (cfg.optInt("exoSet", 0) == 0) {
                 cfg.put("exo", KV.get(KVKeys.EXO_DECODE, "硬解码")) // i18n: keep
             }
